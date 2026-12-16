@@ -22,6 +22,12 @@ async function api(url, options = {}) {
   return data;
 }
 
+function alternarTelaAutenticacao() {
+  const logado = Boolean(state.usuario);
+  el('loginScreen')?.classList.toggle('hidden', logado);
+  el('appShell')?.classList.toggle('hidden', !logado);
+}
+
 function initTabs() {
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -39,54 +45,58 @@ function initTabs() {
   });
 }
 
+function ativarAbaRodeiosEFocarCadastro() {
+  document.querySelector('.tab-btn[data-tab="rodeios"]')?.click();
+  const card = el('cardNovoRodeio');
+  card?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  setTimeout(() => el('inputNomeRodeio')?.focus(), 250);
+}
+
 async function carregarSessao() {
   try {
     const data = await api('/api/auth/me');
     state.usuario = data.autenticado ? data.usuario : null;
-    const btn = el('btnAuthModal');
-    if (btn) {
-      btn.textContent = state.usuario ? `${state.usuario.nome} (Sair)` : 'Entrar';
-    }
-  } catch (_) {}
+  } catch (_) {
+    state.usuario = null;
+  }
+  alternarTelaAutenticacao();
 }
 
-function configurarAuthModal() {
-  const modal = el('modalLogin');
-  const btnOpen = el('btnAuthModal');
-  const btnClose = el('btnFecharLogin');
-  const form = el('formLogin');
+function configurarAuth() {
+  const formLogin = el('formLoginInicial');
+  const btnLogout = el('btnLogout');
+  const btnCadRodeio = el('btnAbrirCadastrarRodeio');
 
-  btnOpen?.addEventListener('click', async () => {
-    if (state.usuario) {
-      await api('/api/auth/logout', { method: 'POST' });
-      state.usuario = null;
-      await carregarSessao();
-      return;
-    }
-    modal?.classList.remove('hidden');
-  });
-
-  btnClose?.addEventListener('click', () => {
-    modal?.classList.add('hidden');
-  });
-
-  form?.addEventListener('submit', async (e) => {
+  formLogin?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const fd = new FormData(form);
+    const fd = new FormData(formLogin);
     try {
-      await api('/api/auth/login', {
+      const res = await api('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({
           email: fd.get('email'),
           senha: fd.get('senha'),
         }),
       });
-      modal?.classList.add('hidden');
-      await carregarSessao();
+      state.usuario = res.usuario;
+      formLogin.reset();
+      alternarTelaAutenticacao();
+      await carregarRodeios();
+      await carregarSyncStatus();
     } catch (err) {
       alert(err.message);
     }
   });
+
+  btnLogout?.addEventListener('click', async () => {
+    try {
+      await api('/api/auth/logout', { method: 'POST' });
+    } catch (_) {}
+    state.usuario = null;
+    alternarTelaAutenticacao();
+  });
+
+  btnCadRodeio?.addEventListener('click', ativarAbaRodeiosEFocarCadastro);
 }
 
 async function carregarRodeios() {
@@ -115,8 +125,8 @@ function atualizarCabecalhoRodeio() {
   const sub = el('subtituloModalidades');
   const subInsc = el('subtituloInscricao');
   if (!state.rodeioSelecionado) {
-    if (label) label.textContent = 'Nenhum rodeio selecionado';
-    if (sub) sub.textContent = 'Selecione ou cadastre um rodeio para configurar as regras.';
+    if (label) label.textContent = 'Nenhum rodeio cadastrado — clique em "+ Cadastrar Rodeio"';
+    if (sub) sub.textContent = 'Cadastre ou selecione um rodeio para configurar as regras.';
     if (subInsc) subInsc.textContent = 'Cadastre ou selecione um rodeio para abrir as inscrições.';
     return;
   }
@@ -134,7 +144,7 @@ function renderRodeios() {
   const box = el('listaRodeios');
   if (!box) return;
   if (!state.rodeios.length) {
-    box.innerHTML = '<p class="muted">Nenhum rodeio cadastrado ainda.</p>';
+    box.innerHTML = '<p class="muted">Nenhum rodeio cadastrado ainda. Use o formulário ao lado para criar o primeiro.</p>';
     return;
   }
   box.innerHTML = '';
@@ -569,11 +579,13 @@ async function carregarSyncStatus() {
 
 document.addEventListener('DOMContentLoaded', async () => {
   initTabs();
-  configurarAuthModal();
+  configurarAuth();
   configurarForms();
   await carregarSessao();
-  await carregarRodeios();
-  await carregarSyncStatus();
+  if (state.usuario) {
+    await carregarRodeios();
+    await carregarSyncStatus();
+  }
 
   el('btnSyncNow')?.addEventListener('click', carregarSyncStatus);
 });
