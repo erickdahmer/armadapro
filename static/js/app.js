@@ -4,6 +4,8 @@ const state = {
   modalidades: [],
   inscricoes: [],
   planilhas: [],
+  painelAoVivo: null,
+  autoRefreshTimer: null,
   usuario: null,
 };
 
@@ -29,6 +31,26 @@ function alternarTelaAutenticacao() {
   el('appShell')?.classList.toggle('hidden', !logado);
 }
 
+function pararAutoRefreshAoVivo() {
+  if (state.autoRefreshTimer) {
+    clearInterval(state.autoRefreshTimer);
+    state.autoRefreshTimer = null;
+  }
+}
+
+function iniciarAutoRefreshAoVivo() {
+  pararAutoRefreshAoVivo();
+  const chk = el('chkAutoRefreshAoVivo');
+  if (!chk || !chk.checked || !state.rodeioSelecionado) return;
+
+  state.autoRefreshTimer = setInterval(async () => {
+    const abaAtiva = document.querySelector('.tab-btn.active')?.dataset.tab;
+    if (abaAtiva === 'aovivo' && state.rodeioSelecionado) {
+      await carregarPainelAoVivo(state.rodeioSelecionado.uuid);
+    }
+  }, 5000);
+}
+
 function atualizarVisibilidadeFluxoRodeio() {
   const temRodeio = Boolean(state.rodeioSelecionado);
 
@@ -38,6 +60,7 @@ function atualizarVisibilidadeFluxoRodeio() {
   el('tabBtnAoVivo')?.classList.toggle('hidden', !temRodeio);
 
   if (!temRodeio) {
+    pararAutoRefreshAoVivo();
     const abaAtiva = document.querySelector('.tab-btn.active')?.dataset.tab;
     if (['inscricoes', 'mangueira', 'aovivo'].includes(abaAtiva)) {
       document.querySelector('.tab-btn[data-tab="rodeios"]')?.click();
@@ -47,7 +70,7 @@ function atualizarVisibilidadeFluxoRodeio() {
 
 function initTabs() {
   document.querySelectorAll('.tab-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const target = btn.dataset.tab;
       if (['inscricoes', 'mangueira', 'aovivo'].includes(target) && !state.rodeioSelecionado) {
         alert('Cadastre ou selecione um rodeio primeiro.');
@@ -59,15 +82,25 @@ function initTabs() {
       const panel = el(`tab-${target}`);
       if (panel) panel.classList.add('active');
 
+      if (target !== 'aovivo') {
+        pararAutoRefreshAoVivo();
+      }
+
       if (target === 'inscricoes' && state.rodeioSelecionado) {
         atualizarResumoRegraForcaInscricao();
-        carregarInscricoes(state.rodeioSelecionado.uuid);
+        await carregarInscricoes(state.rodeioSelecionado.uuid);
       }
       if (target === 'mangueira' && state.rodeioSelecionado) {
         sincronizarControleTamanhoPlanilha();
-        carregarPlanilhas(state.rodeioSelecionado.uuid);
+        await carregarPlanilhas(state.rodeioSelecionado.uuid);
       }
-      if (target === 'sync') carregarSyncStatus();
+      if (target === 'aovivo' && state.rodeioSelecionado) {
+        await carregarPainelAoVivo(state.rodeioSelecionado.uuid);
+        iniciarAutoRefreshAoVivo();
+      }
+      if (target === 'sync') {
+        await carregarSyncStatus();
+      }
     });
   });
 }
@@ -115,6 +148,7 @@ function configurarAuth() {
   });
 
   btnLogout?.addEventListener('click', async () => {
+    pararAutoRefreshAoVivo();
     try {
       await api('/api/auth/logout', { method: 'POST' });
     } catch (_) {}
@@ -155,11 +189,13 @@ async function carregarRodeios() {
     await carregarModalidades(state.rodeioSelecionado.uuid);
     await carregarInscricoes(state.rodeioSelecionado.uuid);
     await carregarPlanilhas(state.rodeioSelecionado.uuid);
+    await carregarPainelAoVivo(state.rodeioSelecionado.uuid);
   } else {
     renderModalidades([]);
     atualizarSelectsModalidadeInscricao([]);
     renderInscricoes([]);
     renderPlanilhas({ planilhas: [], total_inscricoes: 0, total_planilhas: 0, tamanho_planilha: 20 });
+    renderPainelAoVivo(null);
   }
 }
 
@@ -234,6 +270,7 @@ function renderRodeios() {
       await carregarModalidades(r.uuid);
       await carregarInscricoes(r.uuid);
       await carregarPlanilhas(r.uuid);
+      await carregarPainelAoVivo(r.uuid);
     });
     box.appendChild(div);
   });
@@ -353,6 +390,7 @@ function renderModalidades(modalidades) {
           });
           await carregarModalidades(state.rodeioSelecionado.uuid);
           await carregarPlanilhas(state.rodeioSelecionado.uuid);
+          await carregarPainelAoVivo(state.rodeioSelecionado.uuid);
           await carregarSyncStatus();
         } catch (err) {
           alert(err.message);
@@ -368,6 +406,7 @@ function atualizarSelectsModalidadeInscricao(modalidades) {
   const selForm = el('selectModalidadeInscricao');
   const selFiltro = el('filtroModalidadeInscricoes');
   const selFiltroPlan = el('filtroModalidadePlanilhas');
+  const selFiltroAoVivo = el('filtroModalidadeAoVivo');
 
   if (selForm) {
     const atual = selForm.value;
@@ -386,7 +425,7 @@ function atualizarSelectsModalidadeInscricao(modalidades) {
     renderCamposIntegrantes();
   }
 
-  [selFiltro, selFiltroPlan].forEach((sel) => {
+  [selFiltro, selFiltroPlan, selFiltroAoVivo].forEach((sel) => {
     if (!sel) return;
     const atualFiltro = sel.value;
     sel.innerHTML = '<option value="">Todas modalidades</option>';
@@ -548,6 +587,7 @@ function renderInscricoes(inscricoes) {
         <div class="forcas-list">
           <span class="forca-chip">Planilha ${String(numeroPlanilha).padStart(2, '0')}</span>
           <span class="forca-chip">Força ${forcaLetra}</span>
+          <span class="forca-chip">${insc.status_label || 'Na Classificatória'}</span>
           ${badgePgto}
         </div>
       </div>
@@ -574,6 +614,7 @@ function renderInscricoes(inscricoes) {
           });
           await carregarInscricoes(state.rodeioSelecionado.uuid);
           await carregarPlanilhas(state.rodeioSelecionado.uuid);
+          await carregarPainelAoVivo(state.rodeioSelecionado.uuid);
           await carregarSyncStatus();
         } catch (err) {
           alert(err.message);
@@ -600,6 +641,31 @@ function sincronizarControleTamanhoPlanilha() {
     sel.value = 'custom';
     boxCustom?.classList.remove('hidden');
     if (inpCustom) inpCustom.value = tam;
+  }
+}
+
+async function enviarArmada(inscricaoUuid, fase, numeroArmada, resultadoAtual, acao) {
+  let novoResultado = acao;
+  if (acao === 'toggle') {
+    if (!resultadoAtual) novoResultado = 'positiva';
+    else if (resultadoAtual === 'positiva') novoResultado = 'negativa';
+    else novoResultado = '';
+  }
+
+  await api(`/api/inscricoes/${inscricaoUuid}/armada`, {
+    method: 'POST',
+    body: JSON.stringify({
+      fase,
+      numero_armada: numeroArmada,
+      resultado: novoResultado,
+    }),
+  });
+
+  if (state.rodeioSelecionado) {
+    await carregarInscricoes(state.rodeioSelecionado.uuid);
+    await carregarPlanilhas(state.rodeioSelecionado.uuid);
+    await carregarPainelAoVivo(state.rodeioSelecionado.uuid);
+    await carregarSyncStatus();
   }
 }
 
@@ -650,20 +716,61 @@ function renderPlanilhas(data) {
         const lacadores = (insc.integrantes || [])
           .map((c) => `${c.nome}${c.ctg_piquete ? ' (' + c.ctg_piquete + ')' : ''}`)
           .join(' / ');
+
+        const botoesArmadas = (insc.armadas_lancadas || [])
+          .map((arm) => {
+            const sym = arm.resultado === 'positiva' ? '✓' : arm.resultado === 'negativa' ? '✕' : '•';
+            const cor =
+              arm.resultado === 'positiva'
+                ? 'border-color:var(--ok);color:#6ee799;'
+                : arm.resultado === 'negativa'
+                ? 'border-color:var(--danger, #e05252);color:#ff8a8a;'
+                : '';
+            return `<button type="button" class="btn btn-secondary btn-sm btn-armada-class" data-insc="${insc.uuid}" data-num="${arm.numero}" data-res="${arm.resultado || ''}" style="${cor}" title="Armada ${arm.numero}">A${arm.numero}: ${sym}</button>`;
+          })
+          .join(' ');
+
+        const mataHtml = insc.bateu_meta_forca
+          ? (insc.mata_voltas || [])
+              .map((mv) => {
+                const symM = mv.resultado === 'positiva' ? 'ACERTOU MATA (FINAL)' : mv.resultado === 'negativa' ? 'ERROU MATA' : 'AGUARDANDO MATA';
+                const corM =
+                  mv.resultado === 'positiva'
+                    ? 'border-color:var(--ok);color:#6ee799;'
+                    : mv.resultado === 'negativa'
+                    ? 'border-color:var(--danger, #e05252);color:#ff8a8a;'
+                    : 'border-color:var(--warn);color:var(--warn);';
+                return `
+                  <div class="forcas-list mt-12" style="align-items:center;">
+                    <span class="forca-chip" style="${corM}">Volta Mata #${mv.volta}: <strong>${symM}</strong></span>
+                    <button type="button" class="btn btn-ok btn-sm btn-mata-acao" data-insc="${insc.uuid}" data-volta="${mv.volta}" data-acao="positiva">Acertou Mata → Final</button>
+                    <button type="button" class="btn btn-secondary btn-sm btn-mata-acao" data-insc="${insc.uuid}" data-volta="${mv.volta}" data-acao="negativa">Errou Mata</button>
+                    <button type="button" class="btn btn-secondary btn-sm btn-mata-acao" data-insc="${insc.uuid}" data-volta="${mv.volta}" data-acao="">Limpar Mata</button>
+                  </div>
+                `;
+              })
+              .join('')
+          : `<div class="item-meta mt-12">Faltam <strong>${Math.max(0, insc.armadas_exigidas - insc.acertos_classificatoria)}</strong> armada(s) para atingir a meta da Força ${insc.forca} (${insc.armadas_exigidas}/${insc.armadas_total}) e ir à volta de mata.</div>`;
+
         return `
-          <div class="item-box" style="margin-top:8px;flex-wrap:wrap;gap:10px;">
-            <div>
-              <div class="item-title">Pos. ${idxNaPlanilha + 1} (Ordem #${insc.numero_ordem}) — ${insc.nome_equipe}</div>
-              <div class="item-meta">
-                <strong>${insc.modalidade_nome}</strong> • <strong>Força ${insc.forca}</strong> •
-                Meta: <strong>${insc.armadas_exigidas}/${insc.armadas_total} armadas</strong> + ${insc.voltas_mata_mata} volta de mata •
-                ${lacadores}
+          <div class="item-box" style="margin-top:10px;flex-direction:column;align-items:stretch;gap:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div>
+                <div class="item-title">Pos. ${idxNaPlanilha + 1} (Ordem #${insc.numero_ordem}) — ${insc.nome_equipe}</div>
+                <div class="item-meta">
+                  <strong>${insc.modalidade_nome}</strong> • <strong>Força ${insc.forca}</strong> •
+                  Meta: <strong>${insc.acertos_classificatoria}/${insc.armadas_exigidas}</strong> (de ${insc.armadas_total}) •
+                  ${lacadores}
+                </div>
               </div>
+              <span class="forca-chip"><strong>${insc.status_label}</strong></span>
             </div>
-            <div class="forcas-list">
-              <span class="forca-chip">Força ${insc.forca}</span>
-              <span class="forca-chip">${insc.status_pagamento === 'pago' ? 'PAGO' : 'PENDENTE'}</span>
+
+            <div class="forcas-list" style="align-items:center;">
+              ${botoesArmadas}
             </div>
+
+            ${mataHtml}
           </div>
         `;
       })
@@ -680,7 +787,149 @@ function renderPlanilhas(data) {
       <div class="mt-12">${linhasHtml}</div>
     `;
 
+    cardPlan.querySelectorAll('.btn-armada-class').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await enviarArmada(
+            btn.dataset.insc,
+            'classificatoria',
+            Number(btn.dataset.num),
+            btn.dataset.res,
+            'toggle'
+          );
+        } catch (err) {
+          alert(err.message);
+        }
+      });
+    });
+
+    cardPlan.querySelectorAll('.btn-mata-acao').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await enviarArmada(
+            btn.dataset.insc,
+            'mata_mata',
+            Number(btn.dataset.volta),
+            '',
+            btn.dataset.acao
+          );
+        } catch (err) {
+          alert(err.message);
+        }
+      });
+    });
+
     box.appendChild(cardPlan);
+  });
+}
+
+async function carregarPainelAoVivo(rodeioUuid) {
+  const modUuid = el('filtroModalidadeAoVivo')?.value || '';
+  const query = modUuid ? `?modalidade_uuid=${encodeURIComponent(modUuid)}` : '';
+  const data = await api(`/api/rodeios/${rodeioUuid}/painel-aovivo${query}`);
+  state.painelAoVivo = data;
+  renderPainelAoVivo(data);
+}
+
+function renderPainelAoVivo(data) {
+  const kpis = el('kpisAoVivo');
+  const boxMata = el('listaAoVivoMata');
+  const boxFinal = el('listaAoVivoFinalistas');
+  const boxForcas = el('painelForcasAoVivo');
+  const topo = el('resumoAoVivoTopo');
+
+  if (!kpis || !boxMata || !boxFinal || !boxForcas) return;
+
+  if (!data || !state.rodeioSelecionado) {
+    kpis.innerHTML = '';
+    boxMata.innerHTML = '<p class="muted">Selecione um rodeio para acompanhar.</p>';
+    boxFinal.innerHTML = '<p class="muted">Selecione um rodeio para acompanhar.</p>';
+    boxForcas.innerHTML = '';
+    return;
+  }
+
+  const cancha = extrairCancha(data.rodeio || state.rodeioSelecionado);
+  if (topo) {
+    topo.textContent = `${(data.rodeio || state.rodeioSelecionado).nome}${cancha ? ' • ' + cancha : ''} • Acertar a volta de mata classifica para a final.`;
+  }
+
+  kpis.innerHTML = `
+    <span class="forca-chip"><strong>Inscritos:</strong> ${data.total_inscricoes || 0}</span>
+    <span class="forca-chip" style="border-color:var(--warn);color:var(--warn);"><strong>Na Volta de Mata:</strong> ${data.total_em_volta_mata || 0}</span>
+    <span class="forca-chip" style="border-color:var(--ok);color:#6ee799;"><strong>Finalistas:</strong> ${data.total_finalistas || 0}</span>
+  `;
+
+  const emMata = data.em_volta_mata || [];
+  boxMata.innerHTML = emMata.length
+    ? emMata
+        .map(
+          (item) => `
+          <div class="item-box">
+            <div>
+              <div class="item-title">#${item.numero_ordem} — ${item.nome_equipe}</div>
+              <div class="item-meta"><strong>Força ${item.forca}</strong> • ${item.modalidade_nome} • Bateu ${item.acertos_classificatoria}/${item.armadas_exigidas}</div>
+            </div>
+            <span class="forca-chip" style="border-color:var(--warn);color:var(--warn);">Volta de Mata</span>
+          </div>
+        `
+        )
+        .join('')
+    : '<p class="muted">Nenhuma equipe aguardando volta de mata no momento.</p>';
+
+  const finalistas = data.finalistas || [];
+  boxFinal.innerHTML = finalistas.length
+    ? finalistas
+        .map(
+          (item) => `
+          <div class="item-box">
+            <div>
+              <div class="item-title">#${item.numero_ordem} — ${item.nome_equipe}</div>
+              <div class="item-meta"><strong>Força ${item.forca}</strong> • ${item.modalidade_nome} • Acertou volta de mata</div>
+            </div>
+            <span class="forca-chip" style="border-color:var(--ok);color:#6ee799;">FINALISTA</span>
+          </div>
+        `
+        )
+        .join('')
+    : '<p class="muted">Nenhum classificado para a final ainda.</p>';
+
+  const porForca = data.por_forca || {};
+  boxForcas.innerHTML = '';
+  ['A', 'B', 'C', 'D'].forEach((letra) => {
+    const info = porForca[letra] || {
+      total_inscritos: 0,
+      bateu_meta: 0,
+      em_volta_mata: 0,
+      finalistas: [],
+      equipes: [],
+    };
+
+    const linhasEquipes = (info.equipes || [])
+      .map(
+        (eq) => `
+        <div class="item-box" style="margin-top:8px;">
+          <div>
+            <div class="item-title">#${eq.numero_ordem} — ${eq.nome_equipe}</div>
+            <div class="item-meta">${eq.modalidade_nome} • Armadas: <strong>${eq.acertos_classificatoria}/${eq.armadas_exigidas}</strong></div>
+          </div>
+          <span class="forca-chip">${eq.status_label}</span>
+        </div>
+      `
+      )
+      .join('');
+
+    const cardForca = document.createElement('div');
+    cardForca.className = 'card';
+    cardForca.style.background = 'var(--surface-2)';
+    cardForca.innerHTML = `
+      <div class="section-head-flex">
+        <h3>Força ${letra}</h3>
+        <span class="forca-chip">${info.total_inscritos} eq. • ${(info.finalistas || []).length} final</span>
+      </div>
+      <div class="item-meta mt-12">Meta atingida: <strong>${info.bateu_meta}</strong> • Na volta de mata: <strong>${info.em_volta_mata}</strong></div>
+      <div class="mt-12">${linhasEquipes || '<p class="muted">Sem inscritos na Força ' + letra + '.</p>'}</div>
+    `;
+    boxForcas.appendChild(cardForca);
   });
 }
 
@@ -737,6 +986,7 @@ function configurarForms() {
       if (el('inputValorModalidade')) el('inputValorModalidade').value = '0.00';
       await carregarModalidades(state.rodeioSelecionado.uuid);
       await carregarPlanilhas(state.rodeioSelecionado.uuid);
+      await carregarPainelAoVivo(state.rodeioSelecionado.uuid);
       await carregarSyncStatus();
     } catch (err) {
       alert(err.message);
@@ -770,6 +1020,10 @@ function configurarForms() {
 
   el('btnIrParaPlanilhas')?.addEventListener('click', () => {
     document.querySelector('.tab-btn[data-tab="mangueira"]')?.click();
+  });
+
+  el('btnIrParaAoVivo')?.addEventListener('click', () => {
+    document.querySelector('.tab-btn[data-tab="aovivo"]')?.click();
   });
 
   el('selectTamanhoPlanilha')?.addEventListener('change', async (e) => {
@@ -808,6 +1062,22 @@ function configurarForms() {
     } catch (err) {
       alert(err.message);
     }
+  });
+
+  el('filtroModalidadeAoVivo')?.addEventListener('change', async () => {
+    if (state.rodeioSelecionado) {
+      await carregarPainelAoVivo(state.rodeioSelecionado.uuid);
+    }
+  });
+
+  el('btnAtualizarAoVivo')?.addEventListener('click', async () => {
+    if (state.rodeioSelecionado) {
+      await carregarPainelAoVivo(state.rodeioSelecionado.uuid);
+    }
+  });
+
+  el('chkAutoRefreshAoVivo')?.addEventListener('change', () => {
+    iniciarAutoRefreshAoVivo();
   });
 
   el('formNovaInscricao')?.addEventListener('submit', async (e) => {
@@ -861,6 +1131,7 @@ function configurarForms() {
       renderCamposIntegrantes();
       await carregarInscricoes(state.rodeioSelecionado.uuid);
       await carregarPlanilhas(state.rodeioSelecionado.uuid);
+      await carregarPainelAoVivo(state.rodeioSelecionado.uuid);
       await carregarSyncStatus();
     } catch (err) {
       alert(err.message);

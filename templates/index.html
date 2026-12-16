@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ArmadaPro — Gestão de Rodeios de Laço Comprido</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=6" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7" />
 </head>
 <body>
   <!-- TELA INICIAL: LOGIN -->
@@ -357,8 +357,9 @@
               </div>
             </div>
 
-            <div style="display:flex;justify-content:flex-end;margin-top:10px;">
-              <button type="button" id="btnIrParaPlanilhas" class="btn btn-secondary btn-sm">Ver Planilhas Geradas →</button>
+            <div style="display:flex;justify-content:flex-end;margin-top:10px;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="btnIrParaPlanilhas" class="btn btn-secondary btn-sm">Planilhas &amp; Mangueira →</button>
+              <button type="button" id="btnIrParaAoVivo" class="btn btn-primary btn-sm">Painel Ao Vivo →</button>
             </div>
 
             <div id="listaInscricoes" class="stack mt-12"></div>
@@ -371,21 +372,21 @@
         <div class="card">
           <div class="section-head-flex">
             <div>
-              <h2>Planilhas de Corrida &amp; Mangueira</h2>
-              <p class="muted" id="resumoPlanilhasGeradas">As inscrições feitas aparecem automaticamente divididas nas planilhas conforme a definição da organização.</p>
+              <h2>Planilhas de Corrida, Armadas &amp; Volta de Mata</h2>
+              <p class="muted" id="resumoPlanilhasGeradas">Lance as armadas da classificatória; ao bater a meta da força, lance a volta de mata para definir quem vai à final.</p>
             </div>
 
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;">
               <label>
                 Modalidade
-                <select id="filtroModalidadePlanilhas" style="min-width:180px;">
+                <select id="filtroModalidadePlanilhas" style="min-width:170px;">
                   <option value="">Todas modalidades</option>
                 </select>
               </label>
 
               <label>
-                Divisão da Planilha (Organização)
-                <select id="selectTamanhoPlanilha" style="min-width:190px;">
+                Divisão da Planilha
+                <select id="selectTamanhoPlanilha" style="min-width:175px;">
                   <option value="10">De 10 em 10</option>
                   <option value="15">De 15 em 15</option>
                   <option value="20" selected>De 20 em 20</option>
@@ -399,7 +400,7 @@
 
               <label id="boxTamanhoPlanilhaCustom" class="hidden">
                 Qtd. por Planilha
-                <input type="number" id="inputTamanhoPlanilhaCustom" min="1" max="200" value="20" style="width:110px;" />
+                <input type="number" id="inputTamanhoPlanilhaCustom" min="1" max="200" value="20" style="width:105px;" />
               </label>
 
               <button type="button" id="btnSalvarTamanhoPlanilha" class="btn btn-primary btn-sm">Aplicar Regra</button>
@@ -413,8 +414,44 @@
       <!-- ABA 4: PAINEL AO VIVO -->
       <section id="tab-aovivo" class="tab-panel">
         <div class="card">
-          <h2>Painel Ao Vivo (Telão / Parque)</h2>
-          <p class="muted">Próxima etapa: exibição em tempo real das chamadas da planilha atual, armadas lançadas e classificados para a final por força.</p>
+          <div class="section-head-flex">
+            <div>
+              <h2>Painel Ao Vivo — Forças (A–D), Volta de Mata &amp; Finalistas</h2>
+              <p class="muted" id="resumoAoVivoTopo">Acompanhamento em tempo real da cancha, mata-mata e classificados para a final.</p>
+            </div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <select id="filtroModalidadeAoVivo" style="min-width:190px;">
+                <option value="">Todas modalidades</option>
+              </select>
+              <button type="button" id="btnAtualizarAoVivo" class="btn btn-secondary btn-sm">Atualizar Agora</button>
+              <label class="forca-chip" style="cursor:pointer;">
+                <input type="checkbox" id="chkAutoRefreshAoVivo" checked style="margin-right:6px;" />
+                Auto-refresh (5s)
+              </label>
+            </div>
+          </div>
+
+          <div id="kpisAoVivo" class="forcas-list mt-12"></div>
+
+          <div class="grid-2 mt-20">
+            <div class="card" style="background:var(--surface-2);">
+              <h3>Na Volta de Mata (Decisiva p/ Final)</h3>
+              <p class="muted">Atingiram a meta de armadas da força e disputam a volta de mata.</p>
+              <div id="listaAoVivoMata" class="stack mt-12"></div>
+            </div>
+
+            <div class="card" style="background:var(--surface-2);">
+              <h3>Classificados para a Final</h3>
+              <p class="muted">Acertaram a volta de mata e garantiram vaga na final.</p>
+              <div id="listaAoVivoFinalistas" class="stack mt-12"></div>
+            </div>
+          </div>
+
+          <div class="mt-20">
+            <h3>Placar por Força (A, B, C e D)</h3>
+            <div id="painelForcasAoVivo" class="grid-2 mt-12"></div>
+          </div>
         </div>
       </section>
 
@@ -513,6 +550,6 @@
     <option value="Taça Cidade"></option>
   </datalist>
 
-  <script src="{{ url_for('static', filename='js/app.js') }}?v=6"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}?v=7"></script>
 </body>
 </html>
