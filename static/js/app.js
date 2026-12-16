@@ -2,6 +2,7 @@ const state = {
   rodeios: [],
   rodeioSelecionado: null,
   modalidades: [],
+  inscricoes: [],
   usuario: null,
 };
 
@@ -30,6 +31,9 @@ function initTabs() {
       btn.classList.add('active');
       const panel = el(`tab-${target}`);
       if (panel) panel.classList.add('active');
+      if (target === 'inscricoes' && state.rodeioSelecionado) {
+        carregarInscricoes(state.rodeioSelecionado.uuid);
+      }
       if (target === 'sync') carregarSyncStatus();
     });
   });
@@ -98,23 +102,31 @@ async function carregarRodeios() {
   atualizarCabecalhoRodeio();
   if (state.rodeioSelecionado) {
     await carregarModalidades(state.rodeioSelecionado.uuid);
+    await carregarInscricoes(state.rodeioSelecionado.uuid);
   } else {
     renderModalidades([]);
+    atualizarSelectsModalidadeInscricao([]);
+    renderInscricoes([]);
   }
 }
 
 function atualizarCabecalhoRodeio() {
   const label = el('rodeioAtivoLabel');
   const sub = el('subtituloModalidades');
+  const subInsc = el('subtituloInscricao');
   if (!state.rodeioSelecionado) {
     if (label) label.textContent = 'Nenhum rodeio selecionado';
     if (sub) sub.textContent = 'Selecione ou cadastre um rodeio para configurar as regras.';
+    if (subInsc) subInsc.textContent = 'Cadastre ou selecione um rodeio para abrir as inscrições.';
     return;
   }
   const r = state.rodeioSelecionado;
   if (label) label.textContent = `${r.nome} • ${r.tipo_rodeio || 'Rodeio'} (${r.status})`;
   if (sub) {
     sub.textContent = `Configurando regras de "${r.nome}" — defina modalidades, armadas classificatórias, voltas de mata-mata e forças.`;
+  }
+  if (subInsc) {
+    subInsc.textContent = `Secretaria ativa: "${r.nome}" — selecione a modalidade para preencher os laçadores.`;
   }
 }
 
@@ -142,6 +154,7 @@ function renderRodeios() {
       renderRodeios();
       atualizarCabecalhoRodeio();
       await carregarModalidades(r.uuid);
+      await carregarInscricoes(r.uuid);
     });
     box.appendChild(div);
   });
@@ -151,6 +164,7 @@ async function carregarModalidades(rodeioUuid) {
   const data = await api(`/api/rodeios/${rodeioUuid}/modalidades`);
   state.modalidades = data.modalidades || [];
   renderModalidades(state.modalidades);
+  atualizarSelectsModalidadeInscricao(state.modalidades);
 }
 
 function renderModalidades(modalidades) {
@@ -241,6 +255,177 @@ function renderModalidades(modalidades) {
   });
 }
 
+function atualizarSelectsModalidadeInscricao(modalidades) {
+  const selForm = el('selectModalidadeInscricao');
+  const selFiltro = el('filtroModalidadeInscricoes');
+  if (selForm) {
+    const atual = selForm.value;
+    selForm.innerHTML = '<option value="">Selecione uma modalidade...</option>';
+    modalidades.forEach((m) => {
+      const opt = document.createElement('option');
+      opt.value = m.uuid;
+      opt.textContent = `${m.nome} (${m.integrantes_por_equipe} laç. • R$ ${Number(m.valor_inscricao || 0).toFixed(2)})`;
+      selForm.appendChild(opt);
+    });
+    if (atual && modalidades.some((m) => m.uuid === atual)) {
+      selForm.value = atual;
+    } else if (modalidades.length > 0) {
+      selForm.value = modalidades[0].uuid;
+    }
+    renderCamposIntegrantes();
+  }
+
+  if (selFiltro) {
+    const atualFiltro = selFiltro.value;
+    selFiltro.innerHTML = '<option value="">Todas as modalidades</option>';
+    modalidades.forEach((m) => {
+      const opt = document.createElement('option');
+      opt.value = m.uuid;
+      opt.textContent = m.nome;
+      selFiltro.appendChild(opt);
+    });
+    if (atualFiltro && modalidades.some((m) => m.uuid === atualFiltro)) {
+      selFiltro.value = atualFiltro;
+    }
+  }
+}
+
+function renderCamposIntegrantes() {
+  const sel = el('selectModalidadeInscricao');
+  const container = el('camposIntegrantes');
+  const inputValor = el('inputValorPago');
+  const selStatus = el('selectStatusPagamento');
+  if (!sel || !container) return;
+
+  const mod = state.modalidades.find((m) => m.uuid === sel.value);
+  if (!mod) {
+    container.innerHTML = '<p class="muted">Cadastre ou selecione uma modalidade acima.</p>';
+    if (inputValor) inputValor.value = '0.00';
+    return;
+  }
+
+  if (inputValor && selStatus) {
+    const val = Number(mod.valor_inscricao || 0);
+    inputValor.value = selStatus.value === 'pago' ? val.toFixed(2) : '0.00';
+  }
+
+  const qtd = Math.max(1, Number(mod.integrantes_por_equipe || 1));
+  container.innerHTML = '';
+  for (let i = 1; i <= qtd; i += 1) {
+    const card = document.createElement('div');
+    card.className = 'item-box';
+    card.style.flexDirection = 'column';
+    card.style.alignItems = 'stretch';
+    card.innerHTML = `
+      <div class="item-title">Laçador #${i}</div>
+      <div class="form-grid mt-12">
+        <label class="full">
+          Nome Completo *
+          <input type="text" data-comp-idx="${i}" data-field="nome" required placeholder="Nome do laçador #${i}" />
+        </label>
+        <label>
+          CTG / Piquete
+          <input type="text" data-comp-idx="${i}" data-field="ctg_piquete" placeholder="Ex.: CTG Estância Nova" />
+        </label>
+        <label>
+          Cidade
+          <input type="text" data-comp-idx="${i}" data-field="cidade" placeholder="Ex.: Guaíba" />
+        </label>
+        <label class="full">
+          Telefone / WhatsApp
+          <input type="text" data-comp-idx="${i}" data-field="telefone" placeholder="(51) 99999-9999" />
+        </label>
+      </div>
+    `;
+    container.appendChild(card);
+  }
+}
+
+async function carregarInscricoes(rodeioUuid) {
+  const filtro = el('filtroModalidadeInscricoes')?.value || '';
+  const query = filtro ? `?modalidade_uuid=${encodeURIComponent(filtro)}` : '';
+  const data = await api(`/api/rodeios/${rodeioUuid}/inscricoes${query}`);
+  state.inscricoes = data.inscricoes || [];
+  renderInscricoes(state.inscricoes);
+}
+
+function renderInscricoes(inscricoes) {
+  const box = el('listaInscricoes');
+  const resumo = el('resumoFinanceiroInscricoes');
+  if (!box) return;
+
+  const totalArrecadado = inscricoes.reduce((acc, item) => acc + Number(item.valor_pago || 0), 0);
+  const qtdPagas = inscricoes.filter((i) => i.status_pagamento === 'pago').length;
+  if (resumo) {
+    resumo.textContent = `${inscricoes.length} inscrição(ões) • ${qtdPagas} paga(s) • R$ ${totalArrecadado.toFixed(2)} arrecadado`;
+  }
+
+  if (!state.rodeioSelecionado) {
+    box.innerHTML = '';
+    return;
+  }
+
+  if (!inscricoes.length) {
+    box.innerHTML = '<p class="muted">Nenhuma inscrição registrada ainda.</p>';
+    return;
+  }
+
+  box.innerHTML = '';
+  inscricoes.forEach((insc) => {
+    const div = document.createElement('div');
+    div.className = 'item-box';
+    div.style.flexWrap = 'wrap';
+
+    const nomesIntegrantes = (insc.integrantes || [])
+      .map((c) => `${c.nome}${c.ctg_piquete ? ' (' + c.ctg_piquete + ')' : ''}`)
+      .join(' • ');
+
+    const isPago = insc.status_pagamento === 'pago';
+    const badgePgto = isPago
+      ? `<span class="forca-chip" style="border-color:var(--ok);color:var(--ok);">PAGO • R$ ${Number(insc.valor_pago || 0).toFixed(2)}${insc.forma_pagamento ? ' (' + insc.forma_pagamento + ')' : ''}</span>`
+      : insc.status_pagamento === 'isento'
+      ? '<span class="forca-chip">ISENTO</span>'
+      : `<span class="forca-chip" style="border-color:var(--warn);color:var(--warn);">PENDENTE • R$ ${Number(insc.valor_inscricao || 0).toFixed(2)}</span>`;
+
+    div.innerHTML = `
+      <div>
+        <div class="item-title">#${insc.numero_ordem} — ${insc.nome_equipe}</div>
+        <div class="item-meta"><strong>${insc.modalidade_nome}</strong> • ${nomesIntegrantes}</div>
+        <div class="forcas-list">${badgePgto}</div>
+      </div>
+      <div>
+        ${
+          !isPago && insc.status_pagamento !== 'isento'
+            ? '<button class="btn btn-primary btn-sm btn-quitar" type="button">Quitar Pagamento</button>'
+            : ''
+        }
+      </div>
+    `;
+
+    const btnQuitar = div.querySelector('.btn-quitar');
+    if (btnQuitar) {
+      btnQuitar.addEventListener('click', async () => {
+        try {
+          await api(`/api/inscricoes/${insc.uuid}/pagamento`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              status_pagamento: 'pago',
+              forma_pagamento: insc.forma_pagamento || 'PIX',
+              valor_pago: Number(insc.valor_inscricao || 0),
+            }),
+          });
+          await carregarInscricoes(state.rodeioSelecionado.uuid);
+          await carregarSyncStatus();
+        } catch (err) {
+          alert(err.message);
+        }
+      });
+    }
+
+    box.appendChild(div);
+  });
+}
+
 function configurarForms() {
   el('formNovoRodeio')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -254,6 +439,7 @@ function configurarForms() {
       formEl.reset();
       state.rodeioSelecionado = res.rodeio;
       await carregarRodeios();
+      await carregarSyncStatus();
     } catch (err) {
       alert(err.message);
     }
@@ -281,6 +467,76 @@ function configurarForms() {
       });
       formEl.reset();
       await carregarModalidades(state.rodeioSelecionado.uuid);
+      await carregarSyncStatus();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  el('selectModalidadeInscricao')?.addEventListener('change', renderCamposIntegrantes);
+
+  el('selectStatusPagamento')?.addEventListener('change', () => {
+    const selMod = el('selectModalidadeInscricao');
+    const selStatus = el('selectStatusPagamento');
+    const inputValor = el('inputValorPago');
+    if (!selMod || !selStatus || !inputValor) return;
+    const mod = state.modalidades.find((m) => m.uuid === selMod.value);
+    const val = mod ? Number(mod.valor_inscricao || 0) : 0;
+    inputValor.value = selStatus.value === 'pago' ? val.toFixed(2) : '0.00';
+  });
+
+  el('filtroModalidadeInscricoes')?.addEventListener('change', async () => {
+    if (state.rodeioSelecionado) {
+      await carregarInscricoes(state.rodeioSelecionado.uuid);
+    }
+  });
+
+  el('formNovaInscricao')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!state.rodeioSelecionado) {
+      alert('Cadastre ou selecione um rodeio primeiro.');
+      return;
+    }
+    const formEl = e.currentTarget;
+    const fd = new FormData(formEl);
+    const modalidadeUuid = fd.get('modalidade_uuid');
+    const mod = state.modalidades.find((m) => m.uuid === modalidadeUuid);
+    if (!mod) {
+      alert('Selecione uma modalidade válida.');
+      return;
+    }
+
+    const integrantes = [];
+    for (let i = 1; i <= mod.integrantes_por_equipe; i += 1) {
+      const getVal = (field) =>
+        formEl.querySelector(`[data-comp-idx="${i}"][data-field="${field}"]`)?.value || '';
+      integrantes.push({
+        nome: getVal('nome'),
+        ctg_piquete: getVal('ctg_piquete'),
+        cidade: getVal('cidade'),
+        telefone: getVal('telefone'),
+      });
+    }
+
+    try {
+      await api(`/api/rodeios/${state.rodeioSelecionado.uuid}/inscricoes`, {
+        method: 'POST',
+        body: JSON.stringify({
+          modalidade_uuid: modalidadeUuid,
+          nome_equipe: fd.get('nome_equipe'),
+          integrantes,
+          status_pagamento: fd.get('status_pagamento'),
+          forma_pagamento: fd.get('forma_pagamento'),
+          valor_pago: Number(fd.get('valor_pago') || 0),
+        }),
+      });
+      formEl.reset();
+      if (el('selectModalidadeInscricao')) {
+        el('selectModalidadeInscricao').value = modalidadeUuid;
+      }
+      renderCamposIntegrantes();
+      await carregarInscricoes(state.rodeioSelecionado.uuid);
+      await carregarSyncStatus();
     } catch (err) {
       alert(err.message);
     }

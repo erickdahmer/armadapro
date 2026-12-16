@@ -256,7 +256,6 @@ def api_modalidades(rodeio_uuid):
             (uid, rodeio_uuid, nome, integrantes, valor, armadas_class, voltas_mata, desempate, ts)
         )
 
-        # Se já vierem forças no payload, salva junto
         for idx, f in enumerate(data.get('regras_forca') or [], start=1):
             nome_forca = (f.get('nome_forca') or '').strip()
             if not nome_forca:
@@ -341,6 +340,197 @@ def api_adicionar_forca(modalidade_uuid):
         conn.commit()
         forca = _row_to_dict(conn.execute('SELECT * FROM regras_forca WHERE uuid = ?', (uid,)).fetchone())
         return jsonify({'ok': True, 'forca': forca}), 201
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({'erro': str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route('/api/rodeios/<rodeio_uuid>/inscricoes', methods=['GET', 'POST'])
+def api_inscricoes(rodeio_uuid):
+    conn = get_db()
+    try:
+        rodeio = _row_to_dict(conn.execute('SELECT * FROM rodeios WHERE uuid = ?', (rodeio_uuid,)).fetchone())
+        if not rodeio:
+            return jsonify({'erro': 'Rodeio não encontrado'}), 404
+
+        if request.method == 'GET':
+            modalidade_uuid = (request.args.get('modalidade_uuid') or '').strip()
+            if modalidade_uuid:
+                rows = conn.execute(
+                    '''
+                    SELECT i.*, m.nome AS modalidade_nome, m.valor_inscricao
+                    FROM inscricoes i
+                    JOIN modalidades m ON m.uuid = i.modalidade_uuid
+                    WHERE i.rodeio_uuid = ? AND i.modalidade_uuid = ?
+                    ORDER BY i.numero_ordem ASC, i.id ASC
+                    ''',
+                    (rodeio_uuid, modalidade_uuid)
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    '''
+                    SELECT i.*, m.nome AS modalidade_nome, m.valor_inscricao
+                    FROM inscricoes i
+                    JOIN modalidades m ON m.uuid = i.modalidade_uuid
+                    WHERE i.rodeio_uuid = ?
+                    ORDER BY m.id ASC, i.numero_ordem ASC, i.id ASC
+                    ''',
+                    (rodeio_uuid,)
+                ).fetchall()
+
+            lista = []
+            for r in rows:
+                item = _row_to_dict(r)
+                try:
+                    item['integrantes'] = json.loads(item.get('integrantes_json') or '[]')
+                except Exception:
+                    item['integrantes'] = []
+                lista.append(item)
+            return jsonify({'inscricoes': lista}), 200
+
+        data = request.get_json(silent=True) or {}
+        modalidade_uuid = (data.get('modalidade_uuid') or '').strip()
+        if not modalidade_uuid:
+            return jsonify({'erro': 'Selecione a modalidade'}), 400
+
+        mod = _row_to_dict(
+            conn.execute(
+                'SELECT * FROM modalidades WHERE uuid = ? AND rodeio_uuid = ?',
+                (modalidade_uuid, rodeio_uuid)
+            ).fetchone()
+        )
+        if not mod:
+            return jsonify({'erro': 'Modalidade não encontrada neste rodeio'}), 404
+
+        integrantes_raw = data.get('integrantes') or []
+        integrantes = []
+        for idx in range(mod['integrantes_por_equipe']):
+            comp = integrantes_raw[idx] if idx < len(integrantes_raw) else {}
+            nome_comp = (comp.get('nome') or '').strip()
+            if not nome_comp:
+                return jsonify({'erro': f'Informe o nome do laçador #{idx + 1}'}), 400
+            ctg_comp = (comp.get('ctg_piquete') or '').strip()
+            cidade_comp = (comp.get('cidade') or '').strip()
+            telefone_comp = (comp.get('telefone') or '').strip()
+
+            comp_uuid = new_uuid()
+            ts_comp = now_iso()
+            conn.execute(
+                '''
+                INSERT INTO competidores (uuid, nome, cidade, ctg_piquete, telefone, updated_at, synced)
+                VALUES (?, ?, ?, ?, ?, ?, 0)
+                ''',
+                (comp_uuid, nome_comp, cidade_comp, ctg_comp, telefone_comp, ts_comp)
+            )
+            integrantes.append({
+                'competidor_uuid': comp_uuid,
+                'nome': nome_comp,
+                'ctg_piquete': ctg_comp,
+                'cidade': cidade_comp,
+                'telefone': telefone_comp,
+            })
+
+        nome_equipe = (data.get('nome_equipe') or '').strip()
+        if not nome_equipe:
+            nome_equipe = ' / '.join(i['nome'] for i in integrantes)
+
+        max_row = _row_to_dict(
+            conn.execute(
+                'SELECT COALESCE(MAX(numero_ordem), 0) AS max_ordem FROM inscricoes WHERE modalidade_uuid = ?',
+                (modalidade_uuid,)
+            ).fetchone()
+        )
+        proxima_ordem = int(max_row['max_ordem'] or 0) + 1
+
+        status_pgto = (data.get('status_pagamento') or 'pendente').strip()
+        forma_pgto = (data.get('forma_pagamento') or '').strip()
+        valor_pago = float(
+            data.get('valor_pago')
+            if data.get('valor_pago') not in (None, '')
+            else (mod['valor_inscricao'] if status_pgto == 'pago' else 0)
+        )
+
+        insc_uid = new_uuid()
+        ts = now_iso()
+
+        conn.execute(
+            '''
+            INSERT INTO inscricoes (
+                uuid, rodeio_uuid, modalidade_uuid, numero_ordem, nome_equipe,
+                integrantes_json, valor_pago, status_pagamento, forma_pagamento,
+                status_competicao, updated_at, synced
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'inscrito', ?, 0)
+            ''',
+            (
+                insc_uid,
+                rodeio_uuid,
+                modalidade_uuid,
+                proxima_ordem,
+                nome_equipe,
+                json.dumps(integrantes, ensure_ascii=False),
+                valor_pago,
+                status_pgto,
+                forma_pgto,
+                ts,
+            )
+        )
+
+        conn.execute(
+            '''
+            INSERT INTO mangueira_chamadas (
+                uuid, rodeio_uuid, modalidade_uuid, inscricao_uuid,
+                fase, volta_numero, ordem_chamada, status_mangueira, updated_at, synced
+            )
+            VALUES (?, ?, ?, ?, 'classificatoria', 1, ?, 'aguardando', ?, 0)
+            ''',
+            (new_uuid(), rodeio_uuid, modalidade_uuid, insc_uid, proxima_ordem, ts)
+        )
+
+        conn.commit()
+        criada = _row_to_dict(conn.execute('SELECT * FROM inscricoes WHERE uuid = ?', (insc_uid,)).fetchone())
+        criada['integrantes'] = integrantes
+        return jsonify({'ok': True, 'inscricao': criada}), 201
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({'erro': str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route('/api/inscricoes/<inscricao_uuid>/pagamento', methods=['PATCH'])
+def api_atualizar_pagamento(inscricao_uuid):
+    conn = get_db()
+    try:
+        insc = _row_to_dict(conn.execute('SELECT * FROM inscricoes WHERE uuid = ?', (inscricao_uuid,)).fetchone())
+        if not insc:
+            return jsonify({'erro': 'Inscrição não encontrada'}), 404
+
+        data = request.get_json(silent=True) or {}
+        status_pgto = (data.get('status_pagamento') or insc['status_pagamento']).strip()
+        forma_pgto = (
+            data.get('forma_pagamento')
+            if data.get('forma_pagamento') is not None
+            else (insc.get('forma_pagamento') or '')
+        ).strip()
+        valor_pago = float(
+            data.get('valor_pago')
+            if data.get('valor_pago') is not None
+            else insc['valor_pago']
+        )
+
+        conn.execute(
+            '''
+            UPDATE inscricoes
+            SET status_pagamento = ?, forma_pagamento = ?, valor_pago = ?, updated_at = ?, synced = 0
+            WHERE uuid = ?
+            ''',
+            (status_pgto, forma_pgto, valor_pago, now_iso(), inscricao_uuid)
+        )
+        conn.commit()
+        return jsonify({'ok': True}), 200
     except Exception as exc:
         conn.rollback()
         return jsonify({'erro': str(exc)}), 500

@@ -132,16 +132,76 @@
 
     <!-- ABA 2: INSCRIÇÕES -->
     <section id="tab-inscricoes" class="tab-panel">
-      <div class="card">
-        <h2>Inscrições & Secretaria</h2>
-        <p class="muted">Próxima etapa: cadastro rápido de competidores/equipes, pagamento e geração da ordem de mangueira.</p>
+      <div class="grid-2">
+        <div class="card">
+          <h2>Nova Inscrição</h2>
+          <p class="muted" id="subtituloInscricao">Selecione a modalidade para preencher os laçadores.</p>
+
+          <form id="formNovaInscricao" class="form-grid mt-12">
+            <label class="full">
+              Modalidade *
+              <select id="selectModalidadeInscricao" name="modalidade_uuid" required>
+                <option value="">Selecione uma modalidade...</option>
+              </select>
+            </label>
+
+            <label class="full">
+              Nome da Equipe / Dupla (opcional — se vazio, gera pelos nomes dos laçadores)
+              <input type="text" name="nome_equipe" placeholder="Ex.: CTG Estância Nova / Dupla 1" />
+            </label>
+
+            <div id="camposIntegrantes" class="full stack"></div>
+
+            <label>
+              Status do Pagamento
+              <select id="selectStatusPagamento" name="status_pagamento">
+                <option value="pago">Pago</option>
+                <option value="pendente" selected>Pendente</option>
+                <option value="isento">Isento / Cortesia</option>
+              </select>
+            </label>
+
+            <label>
+              Forma de Pagamento
+              <select name="forma_pagamento">
+                <option value="">Não informado</option>
+                <option value="PIX">PIX</option>
+                <option value="Dinheiro">Dinheiro</option>
+                <option value="Cartão">Cartão</option>
+              </select>
+            </label>
+
+            <label class="full">
+              Valor Pago (R$)
+              <input type="number" step="0.01" min="0" id="inputValorPago" name="valor_pago" value="0.00" />
+            </label>
+
+            <div class="full">
+              <button class="btn btn-primary" type="submit">Confirmar Inscrição &amp; Gerar Ordem</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div>
+              <h2>Equipes Inscritas</h2>
+              <p class="muted" id="resumoFinanceiroInscricoes">0 inscrições • R$ 0,00 arrecadado</p>
+            </div>
+            <select id="filtroModalidadeInscricoes" style="max-width:220px;">
+              <option value="">Todas as modalidades</option>
+            </select>
+          </div>
+
+          <div id="listaInscricoes" class="stack mt-12"></div>
+        </div>
       </div>
     </section>
 
     <!-- ABA 3: MANGUEIRA & ARMADAS -->
     <section id="tab-mangueira" class="tab-panel">
       <div class="card">
-        <h2>Controle de Mangueira & Julgamento de Armadas</h2>
+        <h2>Controle de Mangueira &amp; Julgamento de Armadas</h2>
         <p class="muted">Próxima etapa: fila de entrada na pista, lançamento de armada positiva/negativa e classificação automática por força/mata-mata.</p>
       </div>
     </section>
