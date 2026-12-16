@@ -30,6 +30,14 @@ def _rows_to_list(rows):
     return [_row_to_dict(r) for r in rows]
 
 
+def _garantir_coluna_cancha(conn):
+    try:
+        conn.execute("ALTER TABLE rodeios ADD COLUMN cancha TEXT DEFAULT ''")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+
+
 def garantir_init_db(forcar=False):
     global _db_inicializado
     if _db_inicializado and not forcar:
@@ -39,6 +47,8 @@ def garantir_init_db(forcar=False):
     pg = is_postgres()
     bool_true = 'TRUE' if pg else '1'
     try:
+        _garantir_coluna_cancha(conn)
+
         admin_email = (os.environ.get('ADMIN_EMAIL') or 'admin@armadapro.com.br').strip().lower()
         admin_senha = os.environ.get('ADMIN_PASSWORD') or 'Armada@2026'
         admin_nome = os.environ.get('ADMIN_NAME') or 'Administrador ArmadaPro'
@@ -176,30 +186,69 @@ def api_rodeios():
         if not nome:
             return jsonify({'erro': 'Nome do rodeio é obrigatório'}), 400
 
+        _garantir_coluna_cancha(conn)
+
         uid = new_uuid()
         ts = now_iso()
-        conn.execute(
-            '''
-            INSERT INTO rodeios (
-                uuid, nome, tipo_rodeio, parque, cidade, uf,
-                data_inicio, data_fim, observacoes_regulamento, status, updated_at, synced
+        cancha = (data.get('cancha') or '').strip()
+        tipo_rodeio = (data.get('tipo_rodeio') or 'Rodeio Crioulo').strip()
+        parque = (data.get('parque') or '').strip()
+        cidade = (data.get('cidade') or '').strip()
+        uf = (data.get('uf') or 'RS').strip().upper()
+        data_inicio = (data.get('data_inicio') or '').strip()
+        data_fim = (data.get('data_fim') or '').strip()
+        obs = (data.get('observacoes_regulamento') or '').strip()
+
+        try:
+            conn.execute(
+                '''
+                INSERT INTO rodeios (
+                    uuid, nome, tipo_rodeio, parque, cancha, cidade, uf,
+                    data_inicio, data_fim, observacoes_regulamento, status, updated_at, synced
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+                ''',
+                (
+                    uid,
+                    nome,
+                    tipo_rodeio,
+                    parque,
+                    cancha,
+                    cidade,
+                    uf,
+                    data_inicio,
+                    data_fim,
+                    obs,
+                    (data.get('status') or 'em_andamento').strip(),
+                    ts,
+                )
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
-            ''',
-            (
-                uid,
-                nome,
-                (data.get('tipo_rodeio') or 'Rodeio Crioulo').strip(),
-                (data.get('parque') or '').strip(),
-                (data.get('cidade') or '').strip(),
-                (data.get('uf') or 'RS').strip().upper(),
-                (data.get('data_inicio') or '').strip(),
-                (data.get('data_fim') or '').strip(),
-                (data.get('observacoes_regulamento') or '').strip(),
-                (data.get('status') or 'em_andamento').strip(),
-                ts,
+        except Exception:
+            conn.rollback()
+            obs_com_cancha = f"Cancha: {cancha} | {obs}".strip(' |') if cancha else obs
+            conn.execute(
+                '''
+                INSERT INTO rodeios (
+                    uuid, nome, tipo_rodeio, parque, cidade, uf,
+                    data_inicio, data_fim, observacoes_regulamento, status, updated_at, synced
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+                ''',
+                (
+                    uid,
+                    nome,
+                    tipo_rodeio,
+                    parque,
+                    cidade,
+                    uf,
+                    data_inicio,
+                    data_fim,
+                    obs_com_cancha,
+                    (data.get('status') or 'em_andamento').strip(),
+                    ts,
+                )
             )
-        )
+
         conn.commit()
         criado = _row_to_dict(conn.execute('SELECT * FROM rodeios WHERE uuid = ?', (uid,)).fetchone())
         return jsonify({'ok': True, 'rodeio': criado}), 201

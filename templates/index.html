@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ArmadaPro — Gestão de Rodeios de Laço Comprido</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=4" />
 </head>
 <body>
   <!-- TELA INICIAL: LOGIN -->
@@ -84,54 +84,77 @@
     </header>
 
     <nav class="tabs">
-      <button class="tab-btn active" data-tab="rodeios" type="button">1. Rodeios &amp; Regras</button>
-      <button class="tab-btn" data-tab="inscricoes" type="button">2. Inscrições &amp; Secretaria</button>
-      <button class="tab-btn" data-tab="mangueira" type="button">3. Mangueira &amp; Armadas</button>
-      <button class="tab-btn" data-tab="aovivo" type="button">4. Painel Ao Vivo</button>
+      <button class="tab-btn active" data-tab="rodeios" type="button">1. Rodeios</button>
+      <button class="tab-btn hidden" id="tabBtnInscricoes" data-tab="inscricoes" type="button">2. Inscrições</button>
+      <button class="tab-btn hidden" id="tabBtnMangueira" data-tab="mangueira" type="button">3. Mangueira &amp; Armadas</button>
+      <button class="tab-btn hidden" id="tabBtnAoVivo" data-tab="aovivo" type="button">4. Painel Ao Vivo</button>
       <button class="tab-btn" data-tab="sync" type="button">5. Sync Offline/Cloud</button>
     </nav>
 
     <main class="container">
-      <!-- ABA 1: RODEIOS, MODALIDADES E REGRAS DE FORÇA -->
+      <!-- ABA 1: RODEIOS (FLUXO PROGRESSIVO) -->
       <section id="tab-rodeios" class="tab-panel active">
         <div class="grid-2">
           <div class="card" id="cardNovoRodeio">
             <h2>Novo Rodeio</h2>
-            <p class="muted">Preencha os dados para criar um novo rodeio no sistema.</p>
-            <form id="formNovoRodeio" class="form-grid">
-              <label>
+            <p class="muted">Cadastre o evento para liberar detalhes, modalidades e inscrições.</p>
+
+            <form id="formNovoRodeio" class="form-grid mt-12">
+              <label class="full">
                 Nome do Rodeio *
-                <input type="text" id="inputNomeRodeio" name="nome" required placeholder="Ex.: 24º Rodeio Crioulo do Parque" />
+                <input type="text" id="inputNomeRodeio" name="nome" required placeholder="Ex.: Rodeio Crioulo do Parque" />
               </label>
+
               <label>
-                Tipo de Rodeio
-                <input type="text" name="tipo_rodeio" value="Rodeio Crioulo" placeholder="Ex.: Rodeio Crioulo, Torneio, Duelo" />
+                Tipo de Evento
+                <select name="tipo_rodeio">
+                  <option value="Rodeio Crioulo" selected>Rodeio Crioulo</option>
+                  <option value="Torneio de Laço">Torneio de Laço</option>
+                  <option value="Duelo de Laço">Duelo de Laço</option>
+                  <option value="Festa Campeira">Festa Campeira</option>
+                  <option value="Treino / Vaquinha">Treino / Vaquinha</option>
+                </select>
               </label>
+
+              <label>
+                Cidade (RS) *
+                <input type="text" name="cidade" list="listaCidadesRS" required placeholder="Buscar cidade do RS..." />
+              </label>
+
               <label>
                 Parque / Local
-                <input type="text" name="parque" placeholder="Ex.: Parque de Rodeios..." />
+                <input type="text" name="parque" list="listaParquesPadrao" placeholder="Selecionar ou digitar..." />
               </label>
+
               <label>
-                Cidade / UF
-                <div class="row-2">
-                  <input type="text" name="cidade" placeholder="Ex.: Guaíba" />
-                  <input type="text" name="uf" value="RS" maxlength="2" />
-                </div>
+                Nome da Cancha *
+                <input type="text" name="cancha" list="listaCanchasPadrao" required placeholder="Ex.: Cancha Principal" />
               </label>
+
               <label>
                 Data Início
                 <input type="date" name="data_inicio" />
               </label>
+
               <label>
                 Data Fim
                 <input type="date" name="data_fim" />
               </label>
+
               <label class="full">
-                Observações do Regulamento
-                <textarea name="observacoes_regulamento" rows="2" placeholder="Critérios gerais, racha, tolerâncias..."></textarea>
+                Regulamento / Critério Base
+                <select name="observacoes_regulamento">
+                  <option value="Padrão MTG-RS" selected>Padrão MTG-RS</option>
+                  <option value="Laço Comprido Livre (Racha Direto)">Laço Comprido Livre (Racha Direto)</option>
+                  <option value="Com Repescagem / Segunda Chance">Com Repescagem / Segunda Chance</option>
+                  <option value="Regulamento Próprio do Parque">Regulamento Próprio do Parque</option>
+                </select>
               </label>
+
+              <input type="hidden" name="uf" value="RS" />
+
               <div class="full">
-                <button class="btn btn-primary" type="submit">Salvar Rodeio</button>
+                <button class="btn btn-primary" type="submit">Criar e Abrir Rodeio</button>
               </div>
             </form>
           </div>
@@ -140,54 +163,94 @@
             <div class="section-head-flex">
               <div>
                 <h2>Rodeios Cadastrados</h2>
-                <p class="muted">Selecione o rodeio ativo para trabalhar.</p>
+                <p class="muted">Selecione um rodeio para abrir os detalhes e tipos de inscrição.</p>
               </div>
             </div>
-            <div id="listaRodeios" class="stack"></div>
+            <div id="listaRodeios" class="stack mt-12"></div>
           </div>
         </div>
 
-        <div class="card mt-20" id="cardConfigModalidades">
-          <div>
-            <h2>Modalidades, Forças &amp; Mata-Mata</h2>
-            <p class="muted" id="subtituloModalidades">Selecione ou cadastre um rodeio para configurar as regras.</p>
-          </div>
-
-          <form id="formNovaModalidade" class="form-grid mt-12">
-            <label>
-              Nome da Modalidade *
-              <input type="text" name="nome" required placeholder="Ex.: Dupla Oficial, Quarteto, Individual" />
-            </label>
-            <label>
-              Integrantes por Equipe
-              <input type="number" name="integrantes_por_equipe" min="1" max="10" value="2" />
-            </label>
-            <label>
-              Valor da Inscrição (R$)
-              <input type="number" step="0.01" min="0" name="valor_inscricao" value="0.00" />
-            </label>
-            <label>
-              Armadas Classificatórias
-              <input type="number" name="armadas_classificatoria" min="1" max="30" value="4" />
-            </label>
-            <label>
-              Voltas de Mata-Mata
-              <input type="number" name="voltas_mata_mata" min="0" max="20" value="2" />
-            </label>
-            <label>
-              Critério de Desempate
-              <select name="criterio_desempate">
-                <option value="armadas_seguidas">Armadas seguidas positivas</option>
-                <option value="racha_direto">Racha / Mata-mata direto</option>
-                <option value="sorteio_ordem">Ordem de sorteio</option>
-              </select>
-            </label>
-            <div class="full">
-              <button class="btn btn-primary" type="submit">Adicionar Modalidade</button>
+        <!-- SÓ APARECE APÓS CRIAR OU SELECIONAR UM RODEIO -->
+        <div id="painelRodeioAtivo" class="hidden mt-20">
+          <div class="card" id="cardConfigModalidades">
+            <div class="section-head-flex">
+              <div>
+                <h2 id="tituloRodeioDetalhe">Detalhes e Modalidades do Rodeio</h2>
+                <p class="muted" id="subtituloModalidades"></p>
+              </div>
+              <div class="forcas-list" id="resumoRodeioChips"></div>
             </div>
-          </form>
 
-          <div id="listaModalidades" class="stack mt-20"></div>
+            <div class="mt-12">
+              <span class="muted">Atalhos rápidos de modalidade:</span>
+              <div class="forcas-list mt-12" id="presetsModalidade">
+                <button type="button" class="btn btn-secondary btn-sm" data-preset="dupla">+ Dupla Oficial (2)</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-preset="quarteto">+ Quarteto (4)</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-preset="individual">+ Individual (1)</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-preset="pai_filho">+ Pai e Filho (2)</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-preset="prenda">+ Prenda / Guri (1)</button>
+              </div>
+            </div>
+
+            <form id="formNovaModalidade" class="form-grid mt-12">
+              <label>
+                Tipo de Inscrição / Modalidade *
+                <input type="text" id="inputNomeModalidade" name="nome" list="listaTiposInscricao" required placeholder="Escolha ou selecione..." />
+              </label>
+
+              <label>
+                Integrantes por Equipe
+                <select id="selectIntegrantesModalidade" name="integrantes_por_equipe">
+                  <option value="1">1 (Individual)</option>
+                  <option value="2" selected>2 (Dupla)</option>
+                  <option value="3">3 (Trio)</option>
+                  <option value="4">4 (Quarteto)</option>
+                  <option value="5">5 (Equipe)</option>
+                </select>
+              </label>
+
+              <label>
+                Valor da Inscrição (R$)
+                <input type="number" step="0.01" min="0" id="inputValorModalidade" name="valor_inscricao" value="0.00" />
+              </label>
+
+              <label>
+                Armadas Classificatórias
+                <select id="selectArmadasClass" name="armadas_classificatoria">
+                  <option value="2">2 armadas</option>
+                  <option value="3">3 armadas</option>
+                  <option value="4" selected>4 armadas</option>
+                  <option value="5">5 armadas</option>
+                  <option value="6">6 armadas</option>
+                </select>
+              </label>
+
+              <label>
+                Voltas de Mata-Mata
+                <select id="selectVoltasMata" name="voltas_mata_mata">
+                  <option value="0">0 (Sem mata-mata)</option>
+                  <option value="1">1 volta</option>
+                  <option value="2" selected>2 voltas</option>
+                  <option value="3">3 voltas</option>
+                </select>
+              </label>
+
+              <label>
+                Critério de Desempate
+                <select name="criterio_desempate">
+                  <option value="armadas_seguidas">Armadas seguidas positivas</option>
+                  <option value="racha_direto">Racha / Mata-mata direto</option>
+                  <option value="sorteio_ordem">Ordem de sorteio</option>
+                </select>
+              </label>
+
+              <div class="full">
+                <button class="btn btn-primary" type="submit">Salvar Tipo de Inscrição / Modalidade</button>
+              </div>
+            </form>
+
+            <div id="listaModalidades" class="stack mt-20"></div>
+          </div>
         </div>
       </section>
 
@@ -200,7 +263,7 @@
 
             <form id="formNovaInscricao" class="form-grid mt-12">
               <label class="full">
-                Modalidade *
+                Tipo de Inscrição / Modalidade *
                 <select id="selectModalidadeInscricao" name="modalidade_uuid" required>
                   <option value="">Selecione uma modalidade...</option>
                 </select>
@@ -285,6 +348,91 @@
     </main>
   </div>
 
-  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  <!-- LISTAS RÁPIDAS (DATALISTS) -->
+  <datalist id="listaCidadesRS">
+    <option value="Guaíba"></option>
+    <option value="Porto Alegre"></option>
+    <option value="Eldorado do Sul"></option>
+    <option value="Canoas"></option>
+    <option value="Viamão"></option>
+    <option value="Alvorada"></option>
+    <option value="Cachoeirinha"></option>
+    <option value="Gravataí"></option>
+    <option value="Novo Hamburgo"></option>
+    <option value="São Leopoldo"></option>
+    <option value="Sapucaia do Sul"></option>
+    <option value="Esteio"></option>
+    <option value="Camaquã"></option>
+    <option value="Barra do Ribeiro"></option>
+    <option value="Tapes"></option>
+    <option value="Arambaré"></option>
+    <option value="Pelotas"></option>
+    <option value="Rio Grande"></option>
+    <option value="Bagé"></option>
+    <option value="Sant'Ana do Livramento"></option>
+    <option value="Uruguaiana"></option>
+    <option value="Alegrete"></option>
+    <option value="Rosário do Sul"></option>
+    <option value="São Gabriel"></option>
+    <option value="Caçapava do Sul"></option>
+    <option value="Canguçu"></option>
+    <option value="Santa Maria"></option>
+    <option value="Cachoeira do Sul"></option>
+    <option value="Cruz Alta"></option>
+    <option value="Passo Fundo"></option>
+    <option value="Carazinho"></option>
+    <option value="Soledade"></option>
+    <option value="Lajeado"></option>
+    <option value="Estrela"></option>
+    <option value="Santa Cruz do Sul"></option>
+    <option value="Venâncio Aires"></option>
+    <option value="Taquara"></option>
+    <option value="Osório"></option>
+    <option value="Tramandaí"></option>
+    <option value="Capão da Canoa"></option>
+    <option value="Torres"></option>
+    <option value="Caxias do Sul"></option>
+    <option value="Bento Gonçalves"></option>
+    <option value="Vacaria"></option>
+    <option value="Lagoa Vermelha"></option>
+    <option value="São Francisco de Paula"></option>
+    <option value="Canela"></option>
+    <option value="Gramado"></option>
+    <option value="Santo Ângelo"></option>
+    <option value="Ijuí"></option>
+    <option value="Santa Rosa"></option>
+    <option value="Três Passos"></option>
+    <option value="São Borja"></option>
+    <option value="Itaqui"></option>
+    <option value="Dom Pedrito"></option>
+    <option value="Jaguarão"></option>
+  </datalist>
+
+  <datalist id="listaCanchasPadrao">
+    <option value="Cancha Principal"></option>
+    <option value="Cancha 1"></option>
+    <option value="Cancha 2"></option>
+    <option value="Cancha Coberta"></option>
+    <option value="Cancha da Mangueira"></option>
+  </datalist>
+
+  <datalist id="listaParquesPadrao">
+    <option value="Parque Municipal de Rodeios"></option>
+    <option value="Parque de Exposições"></option>
+    <option value="Sede do CTG"></option>
+  </datalist>
+
+  <datalist id="listaTiposInscricao">
+    <option value="Dupla Oficial"></option>
+    <option value="Quarteto"></option>
+    <option value="Individual"></option>
+    <option value="Pai e Filho"></option>
+    <option value="Prenda"></option>
+    <option value="Guri / Piá"></option>
+    <option value="Veterano / Senhor"></option>
+    <option value="Taça Cidade"></option>
+  </datalist>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}?v=4"></script>
 </body>
 </html>
