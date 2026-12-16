@@ -7,265 +7,282 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <div class="bull-emblem" title="ArmadaPro — Laço Comprido">
-        <svg width="34" height="34" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M12 14C7 18 7 26 15 29C19 30.5 22 29 24 27" stroke="#D99B38" stroke-width="4" stroke-linecap="round"/>
-          <path d="M52 14C57 18 57 26 49 29C45 30.5 42 29 40 27" stroke="#D99B38" stroke-width="4" stroke-linecap="round"/>
-          <path d="M22 24H42L45 36L38 50H26L19 36L22 24Z" fill="#9C5223" stroke="#F6EFE6" stroke-width="2.5" stroke-linejoin="round"/>
-          <path d="M26 42H38L36 49H28L26 42Z" fill="#D99B38"/>
-          <circle cx="29.5" cy="45.5" r="1.3" fill="#140F0B"/>
-          <circle cx="34.5" cy="45.5" r="1.3" fill="#140F0B"/>
-          <circle cx="26" cy="33" r="1.8" fill="#F6EFE6"/>
-          <circle cx="38" cy="33" r="1.8" fill="#F6EFE6"/>
-          <ellipse cx="32" cy="14" rx="13" ry="4" stroke="#F6EFE6" stroke-width="2" stroke-dasharray="4 2"/>
-        </svg>
-      </div>
-
-      <div>
-        <div class="brand-title-row">
-          <h1>Armada<span>Pro</span></h1>
-          <span class="brand-badge">Laço Comprido</span>
+  <!-- TELA INICIAL: LOGIN -->
+  <div id="loginScreen" class="login-screen">
+    <div class="login-card">
+      <div class="login-header">
+        <div class="bull-emblem" title="ArmadaPro — Laço Comprido">
+          <svg width="42" height="42" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M12 14C7 18 7 26 15 29C19 30.5 22 29 24 27" stroke="#D99B38" stroke-width="4" stroke-linecap="round"/>
+            <path d="M52 14C57 18 57 26 49 29C45 30.5 42 29 40 27" stroke="#D99B38" stroke-width="4" stroke-linecap="round"/>
+            <path d="M22 24H42L45 36L38 50H26L19 36L22 24Z" fill="#9C5223" stroke="#F6EFE6" stroke-width="2.5" stroke-linejoin="round"/>
+            <path d="M26 42H38L36 49H28L26 42Z" fill="#D99B38"/>
+            <circle cx="29.5" cy="45.5" r="1.3" fill="#140F0B"/>
+            <circle cx="34.5" cy="45.5" r="1.3" fill="#140F0B"/>
+            <circle cx="26" cy="33" r="1.8" fill="#F6EFE6"/>
+            <circle cx="38" cy="33" r="1.8" fill="#F6EFE6"/>
+            <ellipse cx="32" cy="14" rx="13" ry="4" stroke="#F6EFE6" stroke-width="2" stroke-dasharray="4 2"/>
+          </svg>
         </div>
-        <p id="rodeioAtivoLabel">Nenhum rodeio selecionado</p>
-      </div>
-    </div>
-
-    <div class="topbar-actions">
-      <div id="syncPill" class="sync-pill offline">
-        <span class="dot"></span>
-        <span id="syncStatusText">Verificando...</span>
-      </div>
-      <button id="btnSyncNow" class="btn btn-secondary" type="button">Sincronizar</button>
-      <button id="btnAuthModal" class="btn btn-primary" type="button">Entrar como Admin</button>
-    </div>
-  </header>
-
-  <nav class="tabs">
-    <button class="tab-btn active" data-tab="rodeios" type="button">1. Rodeios &amp; Regras</button>
-    <button class="tab-btn" data-tab="inscricoes" type="button">2. Inscrições &amp; Secretaria</button>
-    <button class="tab-btn" data-tab="mangueira" type="button">3. Mangueira &amp; Armadas</button>
-    <button class="tab-btn" data-tab="aovivo" type="button">4. Painel Ao Vivo</button>
-    <button class="tab-btn" data-tab="sync" type="button">5. Sync Offline/Cloud</button>
-  </nav>
-
-  <main class="container">
-    <div id="authBanner" class="auth-banner">
-      <div>
-        <strong>Modo Consulta (Visitante):</strong> Para criar rodeios, configurar modalidades/forças ou registrar inscrições, entre como <strong>Administrador</strong>.
-      </div>
-      <button id="btnBannerLogin" class="btn btn-primary btn-sm" type="button">Fazer Login Agora</button>
-    </div>
-
-    <!-- ABA 1: RODEIOS, MODALIDADES E REGRAS DE FORÇA -->
-    <section id="tab-rodeios" class="tab-panel active">
-      <div class="grid-2">
-        <div class="card">
-          <h2>Novo Rodeio</h2>
-          <p class="muted">Configure o evento, parque e regulamento geral da cancha.</p>
-          <form id="formNovoRodeio" class="form-grid admin-only-form">
-            <label>
-              Nome do Rodeio *
-              <input type="text" name="nome" required placeholder="Ex.: 24º Rodeio Crioulo do Parque" />
-            </label>
-            <label>
-              Tipo de Rodeio
-              <input type="text" name="tipo_rodeio" value="Rodeio Crioulo" placeholder="Ex.: Rodeio Crioulo, Torneio, Duelo" />
-            </label>
-            <label>
-              Parque / Local
-              <input type="text" name="parque" placeholder="Ex.: Parque de Rodeios..." />
-            </label>
-            <label>
-              Cidade / UF
-              <div class="row-2">
-                <input type="text" name="cidade" placeholder="Ex.: Guaíba" />
-                <input type="text" name="uf" value="RS" maxlength="2" />
-              </div>
-            </label>
-            <label>
-              Data Início
-              <input type="date" name="data_inicio" />
-            </label>
-            <label>
-              Data Fim
-              <input type="date" name="data_fim" />
-            </label>
-            <label class="full">
-              Observações do Regulamento
-              <textarea name="observacoes_regulamento" rows="2" placeholder="Critérios gerais, racha, tolerâncias..."></textarea>
-            </label>
-            <div class="full">
-              <button class="btn btn-primary" type="submit">Salvar Rodeio</button>
-            </div>
-          </form>
-        </div>
-
-        <div class="card">
-          <h2>Rodeios Cadastrados</h2>
-          <p class="muted">Selecione o rodeio ativo para gerenciar modalidades, inscrições e mangueira.</p>
-          <div id="listaRodeios" class="stack"></div>
-        </div>
+        <span class="brand-badge">Laço Comprido</span>
+        <h1 class="mt-12">Armada<span>Pro</span></h1>
+        <p class="muted">Acesso restrito da secretaria e gestão de cancha</p>
       </div>
 
-      <div class="card mt-20" id="cardConfigModalidades">
-        <div>
-          <h2>Modalidades, Forças &amp; Mata-Mata</h2>
-          <p class="muted" id="subtituloModalidades">Selecione ou cadastre um rodeio para configurar as regras.</p>
-        </div>
-
-        <form id="formNovaModalidade" class="form-grid mt-12 admin-only-form">
-          <label>
-            Nome da Modalidade *
-            <input type="text" name="nome" required placeholder="Ex.: Dupla Oficial, Quarteto, Individual" />
-          </label>
-          <label>
-            Integrantes por Equipe
-            <input type="number" name="integrantes_por_equipe" min="1" max="10" value="2" />
-          </label>
-          <label>
-            Valor da Inscrição (R$)
-            <input type="number" step="0.01" min="0" name="valor_inscricao" value="0.00" />
-          </label>
-          <label>
-            Armadas Classificatórias
-            <input type="number" name="armadas_classificatoria" min="1" max="30" value="4" />
-          </label>
-          <label>
-            Voltas de Mata-Mata
-            <input type="number" name="voltas_mata_mata" min="0" max="20" value="2" />
-          </label>
-          <label>
-            Critério de Desempate
-            <select name="criterio_desempate">
-              <option value="armadas_seguidas">Armadas seguidas positivas</option>
-              <option value="racha_direto">Racha / Mata-mata direto</option>
-              <option value="sorteio_ordem">Ordem de sorteio</option>
-            </select>
-          </label>
-          <div class="full">
-            <button class="btn btn-primary" type="submit">Adicionar Modalidade</button>
-          </div>
-        </form>
-
-        <div id="listaModalidades" class="stack mt-20"></div>
-      </div>
-    </section>
-
-    <!-- ABA 2: INSCRIÇÕES -->
-    <section id="tab-inscricoes" class="tab-panel">
-      <div class="grid-2">
-        <div class="card">
-          <h2>Nova Inscrição</h2>
-          <p class="muted" id="subtituloInscricao">Selecione a modalidade para preencher os laçadores.</p>
-
-          <form id="formNovaInscricao" class="form-grid mt-12 admin-only-form">
-            <label class="full">
-              Modalidade *
-              <select id="selectModalidadeInscricao" name="modalidade_uuid" required>
-                <option value="">Selecione uma modalidade...</option>
-              </select>
-            </label>
-
-            <label class="full">
-              Nome da Equipe / Dupla (opcional — se vazio, gera pelos nomes dos laçadores)
-              <input type="text" name="nome_equipe" placeholder="Ex.: CTG Estância Nova / Dupla 1" />
-            </label>
-
-            <div id="camposIntegrantes" class="full stack"></div>
-
-            <label>
-              Status do Pagamento
-              <select id="selectStatusPagamento" name="status_pagamento">
-                <option value="pago">Pago</option>
-                <option value="pendente" selected>Pendente</option>
-                <option value="isento">Isento / Cortesia</option>
-              </select>
-            </label>
-
-            <label>
-              Forma de Pagamento
-              <select name="forma_pagamento">
-                <option value="">Não informado</option>
-                <option value="PIX">PIX</option>
-                <option value="Dinheiro">Dinheiro</option>
-                <option value="Cartão">Cartão</option>
-              </select>
-            </label>
-
-            <label class="full">
-              Valor Pago (R$)
-              <input type="number" step="0.01" min="0" id="inputValorPago" name="valor_pago" value="0.00" />
-            </label>
-
-            <div class="full">
-              <button class="btn btn-primary" type="submit">Confirmar Inscrição &amp; Gerar Ordem</button>
-            </div>
-          </form>
-        </div>
-
-        <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
-            <div>
-              <h2>Equipes Inscritas</h2>
-              <p class="muted" id="resumoFinanceiroInscricoes">0 inscrições • R$ 0,00 arrecadado</p>
-            </div>
-            <select id="filtroModalidadeInscricoes" style="max-width:220px;">
-              <option value="">Todas as modalidades</option>
-            </select>
-          </div>
-
-          <div id="listaInscricoes" class="stack mt-12"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ABA 3: MANGUEIRA & ARMADAS -->
-    <section id="tab-mangueira" class="tab-panel">
-      <div class="card">
-        <h2>Controle de Mangueira &amp; Julgamento de Armadas</h2>
-        <p class="muted">Próxima etapa: fila de entrada na pista, lançamento de armada positiva/negativa e classificação automática por força/mata-mata.</p>
-      </div>
-    </section>
-
-    <!-- ABA 4: PAINEL AO VIVO -->
-    <section id="tab-aovivo" class="tab-panel">
-      <div class="card">
-        <h2>Painel Ao Vivo (Telão / Parque)</h2>
-        <p class="muted">Próxima etapa: exibição em tempo real das chamadas, armadas lançadas e forças classificadas.</p>
-      </div>
-    </section>
-
-    <!-- ABA 5: SYNC OFFLINE / CLOUD -->
-    <section id="tab-sync" class="tab-panel">
-      <div class="card">
-        <h2>Sincronização Offline (SQLite) ↔ Cloud (PostgreSQL)</h2>
-        <div id="detalhesSync" class="mt-12"></div>
-      </div>
-    </section>
-  </main>
-
-  <!-- MODAL DE LOGIN -->
-  <div id="modalLogin" class="modal hidden">
-    <div class="modal-box">
-      <h3>Acesso Operacional — ArmadaPro</h3>
-      <p class="muted mt-12">Entre com sua conta de administrador para liberar os cadastros da secretaria e cancha.</p>
-      <form id="formLogin" class="form-grid mt-12">
+      <form id="formLoginInicial" class="form-grid">
         <label class="full">
-          E-mail
-          <input type="email" name="email" required value="admin@armadapro.com.br" />
+          Usuário / E-mail
+          <input type="email" name="email" required value="admin@armadapro.com.br" placeholder="admin@armadapro.com.br" />
         </label>
         <label class="full">
           Senha
-          <input type="password" name="senha" required placeholder="Digite a senha de admin" />
+          <input type="password" name="senha" required placeholder="Digite sua senha" />
         </label>
-        <div class="full row-end">
-          <button type="button" id="btnFecharLogin" class="btn btn-secondary">Cancelar</button>
-          <button type="submit" class="btn btn-primary">Entrar</button>
+        <div class="full mt-12">
+          <button type="submit" class="btn btn-primary login-btn-full">Entrar no Sistema</button>
         </div>
       </form>
     </div>
+  </div>
+
+  <!-- SISTEMA PRINCIPAL (EXIBIDO APÓS LOGIN) -->
+  <div id="appShell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="brand">
+        <div class="bull-emblem" title="ArmadaPro — Laço Comprido">
+          <svg width="34" height="34" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M12 14C7 18 7 26 15 29C19 30.5 22 29 24 27" stroke="#D99B38" stroke-width="4" stroke-linecap="round"/>
+            <path d="M52 14C57 18 57 26 49 29C45 30.5 42 29 40 27" stroke="#D99B38" stroke-width="4" stroke-linecap="round"/>
+            <path d="M22 24H42L45 36L38 50H26L19 36L22 24Z" fill="#9C5223" stroke="#F6EFE6" stroke-width="2.5" stroke-linejoin="round"/>
+            <path d="M26 42H38L36 49H28L26 42Z" fill="#D99B38"/>
+            <circle cx="29.5" cy="45.5" r="1.3" fill="#140F0B"/>
+            <circle cx="34.5" cy="45.5" r="1.3" fill="#140F0B"/>
+            <circle cx="26" cy="33" r="1.8" fill="#F6EFE6"/>
+            <circle cx="38" cy="33" r="1.8" fill="#F6EFE6"/>
+            <ellipse cx="32" cy="14" rx="13" ry="4" stroke="#F6EFE6" stroke-width="2" stroke-dasharray="4 2"/>
+          </svg>
+        </div>
+
+        <div>
+          <div class="brand-title-row">
+            <h1>Armada<span>Pro</span></h1>
+            <span class="brand-badge">Laço Comprido</span>
+          </div>
+          <p id="rodeioAtivoLabel">Nenhum rodeio selecionado</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btnAbrirCadastrarRodeio" class="btn btn-primary" type="button">+ Cadastrar Rodeio</button>
+        <div id="syncPill" class="sync-pill offline">
+          <span class="dot"></span>
+          <span id="syncStatusText">Verificando...</span>
+        </div>
+        <button id="btnSyncNow" class="btn btn-secondary" type="button">Sincronizar</button>
+        <button id="btnLogout" class="btn btn-secondary" type="button">Sair</button>
+      </div>
+    </header>
+
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="rodeios" type="button">1. Rodeios &amp; Regras</button>
+      <button class="tab-btn" data-tab="inscricoes" type="button">2. Inscrições &amp; Secretaria</button>
+      <button class="tab-btn" data-tab="mangueira" type="button">3. Mangueira &amp; Armadas</button>
+      <button class="tab-btn" data-tab="aovivo" type="button">4. Painel Ao Vivo</button>
+      <button class="tab-btn" data-tab="sync" type="button">5. Sync Offline/Cloud</button>
+    </nav>
+
+    <main class="container">
+      <!-- ABA 1: RODEIOS, MODALIDADES E REGRAS DE FORÇA -->
+      <section id="tab-rodeios" class="tab-panel active">
+        <div class="grid-2">
+          <div class="card" id="cardNovoRodeio">
+            <h2>Novo Rodeio</h2>
+            <p class="muted">Preencha os dados para criar um novo rodeio no sistema.</p>
+            <form id="formNovoRodeio" class="form-grid">
+              <label>
+                Nome do Rodeio *
+                <input type="text" id="inputNomeRodeio" name="nome" required placeholder="Ex.: 24º Rodeio Crioulo do Parque" />
+              </label>
+              <label>
+                Tipo de Rodeio
+                <input type="text" name="tipo_rodeio" value="Rodeio Crioulo" placeholder="Ex.: Rodeio Crioulo, Torneio, Duelo" />
+              </label>
+              <label>
+                Parque / Local
+                <input type="text" name="parque" placeholder="Ex.: Parque de Rodeios..." />
+              </label>
+              <label>
+                Cidade / UF
+                <div class="row-2">
+                  <input type="text" name="cidade" placeholder="Ex.: Guaíba" />
+                  <input type="text" name="uf" value="RS" maxlength="2" />
+                </div>
+              </label>
+              <label>
+                Data Início
+                <input type="date" name="data_inicio" />
+              </label>
+              <label>
+                Data Fim
+                <input type="date" name="data_fim" />
+              </label>
+              <label class="full">
+                Observações do Regulamento
+                <textarea name="observacoes_regulamento" rows="2" placeholder="Critérios gerais, racha, tolerâncias..."></textarea>
+              </label>
+              <div class="full">
+                <button class="btn btn-primary" type="submit">Salvar Rodeio</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="section-head-flex">
+              <div>
+                <h2>Rodeios Cadastrados</h2>
+                <p class="muted">Selecione o rodeio ativo para trabalhar.</p>
+              </div>
+            </div>
+            <div id="listaRodeios" class="stack"></div>
+          </div>
+        </div>
+
+        <div class="card mt-20" id="cardConfigModalidades">
+          <div>
+            <h2>Modalidades, Forças &amp; Mata-Mata</h2>
+            <p class="muted" id="subtituloModalidades">Selecione ou cadastre um rodeio para configurar as regras.</p>
+          </div>
+
+          <form id="formNovaModalidade" class="form-grid mt-12">
+            <label>
+              Nome da Modalidade *
+              <input type="text" name="nome" required placeholder="Ex.: Dupla Oficial, Quarteto, Individual" />
+            </label>
+            <label>
+              Integrantes por Equipe
+              <input type="number" name="integrantes_por_equipe" min="1" max="10" value="2" />
+            </label>
+            <label>
+              Valor da Inscrição (R$)
+              <input type="number" step="0.01" min="0" name="valor_inscricao" value="0.00" />
+            </label>
+            <label>
+              Armadas Classificatórias
+              <input type="number" name="armadas_classificatoria" min="1" max="30" value="4" />
+            </label>
+            <label>
+              Voltas de Mata-Mata
+              <input type="number" name="voltas_mata_mata" min="0" max="20" value="2" />
+            </label>
+            <label>
+              Critério de Desempate
+              <select name="criterio_desempate">
+                <option value="armadas_seguidas">Armadas seguidas positivas</option>
+                <option value="racha_direto">Racha / Mata-mata direto</option>
+                <option value="sorteio_ordem">Ordem de sorteio</option>
+              </select>
+            </label>
+            <div class="full">
+              <button class="btn btn-primary" type="submit">Adicionar Modalidade</button>
+            </div>
+          </form>
+
+          <div id="listaModalidades" class="stack mt-20"></div>
+        </div>
+      </section>
+
+      <!-- ABA 2: INSCRIÇÕES -->
+      <section id="tab-inscricoes" class="tab-panel">
+        <div class="grid-2">
+          <div class="card">
+            <h2>Nova Inscrição</h2>
+            <p class="muted" id="subtituloInscricao">Selecione a modalidade para preencher os laçadores.</p>
+
+            <form id="formNovaInscricao" class="form-grid mt-12">
+              <label class="full">
+                Modalidade *
+                <select id="selectModalidadeInscricao" name="modalidade_uuid" required>
+                  <option value="">Selecione uma modalidade...</option>
+                </select>
+              </label>
+
+              <label class="full">
+                Nome da Equipe / Dupla (opcional — se vazio, gera pelos nomes dos laçadores)
+                <input type="text" name="nome_equipe" placeholder="Ex.: CTG Estância Nova / Dupla 1" />
+              </label>
+
+              <div id="camposIntegrantes" class="full stack"></div>
+
+              <label>
+                Status do Pagamento
+                <select id="selectStatusPagamento" name="status_pagamento">
+                  <option value="pago">Pago</option>
+                  <option value="pendente" selected>Pendente</option>
+                  <option value="isento">Isento / Cortesia</option>
+                </select>
+              </label>
+
+              <label>
+                Forma de Pagamento
+                <select name="forma_pagamento">
+                  <option value="">Não informado</option>
+                  <option value="PIX">PIX</option>
+                  <option value="Dinheiro">Dinheiro</option>
+                  <option value="Cartão">Cartão</option>
+                </select>
+              </label>
+
+              <label class="full">
+                Valor Pago (R$)
+                <input type="number" step="0.01" min="0" id="inputValorPago" name="valor_pago" value="0.00" />
+              </label>
+
+              <div class="full">
+                <button class="btn btn-primary" type="submit">Confirmar Inscrição &amp; Gerar Ordem</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="section-head-flex">
+              <div>
+                <h2>Equipes Inscritas</h2>
+                <p class="muted" id="resumoFinanceiroInscricoes">0 inscrições • R$ 0,00 arrecadado</p>
+              </div>
+              <select id="filtroModalidadeInscricoes" style="max-width:220px;">
+                <option value="">Todas as modalidades</option>
+              </select>
+            </div>
+
+            <div id="listaInscricoes" class="stack mt-12"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ABA 3: MANGUEIRA & ARMADAS -->
+      <section id="tab-mangueira" class="tab-panel">
+        <div class="card">
+          <h2>Controle de Mangueira &amp; Julgamento de Armadas</h2>
+          <p class="muted">Próxima etapa: fila de entrada na pista, lançamento de armada positiva/negativa e classificação automática por força/mata-mata.</p>
+        </div>
+      </section>
+
+      <!-- ABA 4: PAINEL AO VIVO -->
+      <section id="tab-aovivo" class="tab-panel">
+        <div class="card">
+          <h2>Painel Ao Vivo (Telão / Parque)</h2>
+          <p class="muted">Próxima etapa: exibição em tempo real das chamadas, armadas lançadas e forças classificadas.</p>
+        </div>
+      </section>
+
+      <!-- ABA 5: SYNC OFFLINE / CLOUD -->
+      <section id="tab-sync" class="tab-panel">
+        <div class="card">
+          <h2>Sincronização Offline (SQLite) ↔ Cloud (PostgreSQL)</h2>
+          <div id="detalhesSync" class="mt-12"></div>
+        </div>
+      </section>
+    </main>
   </div>
 
   <script src="{{ url_for('static', filename='js/app.js') }}"></script>
