@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ArmadaPro — Gestão de Rodeios de Laço Comprido</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=5" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=6" />
 </head>
 <body>
   <!-- TELA INICIAL: LOGIN -->
@@ -86,7 +86,7 @@
     <nav class="tabs">
       <button class="tab-btn active" data-tab="rodeios" type="button">1. Rodeios</button>
       <button class="tab-btn hidden" id="tabBtnInscricoes" data-tab="inscricoes" type="button">2. Inscrições</button>
-      <button class="tab-btn hidden" id="tabBtnMangueira" data-tab="mangueira" type="button">3. Mangueira &amp; Armadas</button>
+      <button class="tab-btn hidden" id="tabBtnMangueira" data-tab="mangueira" type="button">3. Planilhas &amp; Mangueira</button>
       <button class="tab-btn hidden" id="tabBtnAoVivo" data-tab="aovivo" type="button">4. Painel Ao Vivo</button>
       <button class="tab-btn" data-tab="sync" type="button">5. Sync Offline/Cloud</button>
     </nav>
@@ -97,7 +97,7 @@
         <div class="grid-2">
           <div class="card" id="cardNovoRodeio">
             <h2>Novo Rodeio</h2>
-            <p class="muted">Cadastre o evento para liberar detalhes, forças (A a D), armadas e inscrições.</p>
+            <p class="muted">Cadastre o evento para liberar forças (A–D), inscrições e planilhas da cancha.</p>
 
             <form id="formNovoRodeio" class="form-grid mt-12">
               <label class="full">
@@ -132,6 +132,19 @@
               </label>
 
               <label>
+                Formato da Planilha (Organização)
+                <select name="tamanho_planilha">
+                  <option value="10">Planilhas de 10 em 10</option>
+                  <option value="15">Planilhas de 15 em 15</option>
+                  <option value="20" selected>Planilhas de 20 em 20</option>
+                  <option value="25">Planilhas de 25 em 25</option>
+                  <option value="30">Planilhas de 30 em 30</option>
+                  <option value="40">Planilhas de 40 em 40</option>
+                  <option value="50">Planilhas de 50 em 50</option>
+                </select>
+              </label>
+
+              <label>
                 Data Início
                 <input type="date" name="data_inicio" />
               </label>
@@ -141,7 +154,7 @@
                 <input type="date" name="data_fim" />
               </label>
 
-              <label class="full">
+              <label>
                 Regulamento / Critério Base
                 <select name="observacoes_regulamento">
                   <option value="Padrão MTG-RS" selected>Padrão MTG-RS</option>
@@ -163,7 +176,7 @@
             <div class="section-head-flex">
               <div>
                 <h2>Rodeios Cadastrados</h2>
-                <p class="muted">Selecione um rodeio para abrir os detalhes, forças A–D e inscrições.</p>
+                <p class="muted">Selecione um rodeio para abrir os detalhes, forças A–D, inscrições e planilhas.</p>
               </div>
             </div>
             <div id="listaRodeios" class="stack mt-12"></div>
@@ -344,16 +357,56 @@
               </div>
             </div>
 
+            <div style="display:flex;justify-content:flex-end;margin-top:10px;">
+              <button type="button" id="btnIrParaPlanilhas" class="btn btn-secondary btn-sm">Ver Planilhas Geradas →</button>
+            </div>
+
             <div id="listaInscricoes" class="stack mt-12"></div>
           </div>
         </div>
       </section>
 
-      <!-- ABA 3: MANGUEIRA & ARMADAS -->
+      <!-- ABA 3: PLANILHAS & MANGUEIRA -->
       <section id="tab-mangueira" class="tab-panel">
         <div class="card">
-          <h2>Controle de Mangueira &amp; Julgamento de Armadas</h2>
-          <p class="muted">Próxima etapa: fila de entrada na pista, lançamento de armada positiva/negativa, meta por força (A–D) e volta de mata decisiva para a final.</p>
+          <div class="section-head-flex">
+            <div>
+              <h2>Planilhas de Corrida &amp; Mangueira</h2>
+              <p class="muted" id="resumoPlanilhasGeradas">As inscrições feitas aparecem automaticamente divididas nas planilhas conforme a definição da organização.</p>
+            </div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;">
+              <label>
+                Modalidade
+                <select id="filtroModalidadePlanilhas" style="min-width:180px;">
+                  <option value="">Todas modalidades</option>
+                </select>
+              </label>
+
+              <label>
+                Divisão da Planilha (Organização)
+                <select id="selectTamanhoPlanilha" style="min-width:190px;">
+                  <option value="10">De 10 em 10</option>
+                  <option value="15">De 15 em 15</option>
+                  <option value="20" selected>De 20 em 20</option>
+                  <option value="25">De 25 em 25</option>
+                  <option value="30">De 30 em 30</option>
+                  <option value="40">De 40 em 40</option>
+                  <option value="50">De 50 em 50</option>
+                  <option value="custom">Outro tamanho...</option>
+                </select>
+              </label>
+
+              <label id="boxTamanhoPlanilhaCustom" class="hidden">
+                Qtd. por Planilha
+                <input type="number" id="inputTamanhoPlanilhaCustom" min="1" max="200" value="20" style="width:110px;" />
+              </label>
+
+              <button type="button" id="btnSalvarTamanhoPlanilha" class="btn btn-primary btn-sm">Aplicar Regra</button>
+            </div>
+          </div>
+
+          <div id="listaPlanilhas" class="stack mt-20"></div>
         </div>
       </section>
 
@@ -361,7 +414,7 @@
       <section id="tab-aovivo" class="tab-panel">
         <div class="card">
           <h2>Painel Ao Vivo (Telão / Parque)</h2>
-          <p class="muted">Próxima etapa: exibição em tempo real das chamadas, armadas lançadas e classificados para a final por força.</p>
+          <p class="muted">Próxima etapa: exibição em tempo real das chamadas da planilha atual, armadas lançadas e classificados para a final por força.</p>
         </div>
       </section>
 
@@ -460,6 +513,6 @@
     <option value="Taça Cidade"></option>
   </datalist>
 
-  <script src="{{ url_for('static', filename='js/app.js') }}?v=5"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}?v=6"></script>
 </body>
 </html>

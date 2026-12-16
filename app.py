@@ -1,5 +1,6 @@
 import os
 import json
+import math
 from functools import wraps
 from flask import Flask, jsonify, request, render_template, session
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -33,6 +34,7 @@ def _rows_to_list(rows):
 def _garantir_colunas_extras(conn):
     comandos = [
         "ALTER TABLE rodeios ADD COLUMN cancha TEXT DEFAULT ''",
+        "ALTER TABLE rodeios ADD COLUMN tamanho_planilha INTEGER DEFAULT 20",
         "ALTER TABLE inscricoes ADD COLUMN forca TEXT DEFAULT 'A'",
         "ALTER TABLE regras_forca ADD COLUMN armadas_exigidas INTEGER DEFAULT 0",
     ]
@@ -213,16 +215,20 @@ def api_me():
 def api_rodeios():
     conn = get_db()
     try:
+        _garantir_colunas_extras(conn)
         if request.method == 'GET':
             rows = conn.execute('SELECT * FROM rodeios ORDER BY id DESC').fetchall()
-            return jsonify({'rodeios': _rows_to_list(rows)}), 200
+            lista = []
+            for r in rows:
+                d = _row_to_dict(r)
+                d['tamanho_planilha'] = int(d.get('tamanho_planilha') or 20)
+                lista.append(d)
+            return jsonify({'rodeios': lista}), 200
 
         data = request.get_json(silent=True) or {}
         nome = (data.get('nome') or '').strip()
         if not nome:
             return jsonify({'erro': 'Nome do rodeio é obrigatório'}), 400
-
-        _garantir_colunas_extras(conn)
 
         uid = new_uuid()
         ts = now_iso()
@@ -234,60 +240,62 @@ def api_rodeios():
         data_inicio = (data.get('data_inicio') or '').strip()
         data_fim = (data.get('data_fim') or '').strip()
         obs = (data.get('observacoes_regulamento') or '').strip()
+        tamanho_planilha = max(1, min(200, int(data.get('tamanho_planilha') or 20)))
 
-        try:
-            conn.execute(
-                '''
-                INSERT INTO rodeios (
-                    uuid, nome, tipo_rodeio, parque, cancha, cidade, uf,
-                    data_inicio, data_fim, observacoes_regulamento, status, updated_at, synced
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
-                ''',
-                (
-                    uid,
-                    nome,
-                    tipo_rodeio,
-                    parque,
-                    cancha,
-                    cidade,
-                    uf,
-                    data_inicio,
-                    data_fim,
-                    obs,
-                    (data.get('status') or 'em_andamento').strip(),
-                    ts,
-                )
+        conn.execute(
+            '''
+            INSERT INTO rodeios (
+                uuid, nome, tipo_rodeio, parque, cancha, tamanho_planilha, cidade, uf,
+                data_inicio, data_fim, observacoes_regulamento, status, updated_at, synced
             )
-        except Exception:
-            conn.rollback()
-            obs_com_cancha = f"Cancha: {cancha} | {obs}".strip(' |') if cancha else obs
-            conn.execute(
-                '''
-                INSERT INTO rodeios (
-                    uuid, nome, tipo_rodeio, parque, cidade, uf,
-                    data_inicio, data_fim, observacoes_regulamento, status, updated_at, synced
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
-                ''',
-                (
-                    uid,
-                    nome,
-                    tipo_rodeio,
-                    parque,
-                    cidade,
-                    uf,
-                    data_inicio,
-                    data_fim,
-                    obs_com_cancha,
-                    (data.get('status') or 'em_andamento').strip(),
-                    ts,
-                )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+            ''',
+            (
+                uid,
+                nome,
+                tipo_rodeio,
+                parque,
+                cancha,
+                tamanho_planilha,
+                cidade,
+                uf,
+                data_inicio,
+                data_fim,
+                obs,
+                (data.get('status') or 'em_andamento').strip(),
+                ts,
             )
+        )
 
         conn.commit()
         criado = _row_to_dict(conn.execute('SELECT * FROM rodeios WHERE uuid = ?', (uid,)).fetchone())
+        criado['tamanho_planilha'] = int(criado.get('tamanho_planilha') or tamanho_planilha)
         return jsonify({'ok': True, 'rodeio': criado}), 201
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({'erro': str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route('/api/rodeios/<rodeio_uuid>/planilha-config', methods=['PATCH'])
+def api_rodeio_planilha_config(rodeio_uuid):
+    conn = get_db()
+    try:
+        rodeio = _row_to_dict(conn.execute('SELECT * FROM rodeios WHERE uuid = ?', (rodeio_uuid,)).fetchone())
+        if not rodeio:
+            return jsonify({'erro': 'Rodeio não encontrado'}), 404
+
+        _garantir_colunas_extras(conn)
+        data = request.get_json(silent=True) or {}
+        tamanho = max(1, min(200, int(data.get('tamanho_planilha') or 20)))
+
+        conn.execute(
+            'UPDATE rodeios SET tamanho_planilha = ?, updated_at = ?, synced = 0 WHERE uuid = ?',
+            (tamanho, now_iso(), rodeio_uuid)
+        )
+        conn.commit()
+        return jsonify({'ok': True, 'tamanho_planilha': tamanho}), 200
     except Exception as exc:
         conn.rollback()
         return jsonify({'erro': str(exc)}), 500
@@ -353,39 +361,7 @@ def api_modalidades(rodeio_uuid):
             (uid, rodeio_uuid, nome, integrantes, valor, armadas_class, voltas_mata, desempate, ts)
         )
 
-        forcas_enviadas = data.get('regras_forca') or []
-        if forcas_enviadas:
-            for idx, f in enumerate(forcas_enviadas, start=1):
-                nome_forca = (f.get('nome_forca') or '').strip()
-                if not nome_forca:
-                    continue
-                exigidas = max(1, int(f.get('armadas_exigidas') or f.get('armadas_min') or armadas_class))
-                max_arm = max(exigidas, int(f.get('armadas_max') or armadas_class))
-                voltas_f = max(1, int(f.get('voltas_mata_mata') or voltas_mata))
-                conn.execute(
-                    '''
-                    INSERT INTO regras_forca (
-                        uuid, modalidade_uuid, nome_forca, ordem_forca,
-                        armadas_min, armadas_max, armadas_exigidas, voltas_mata_mata,
-                        premiacao_descricao, updated_at, synced
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
-                    ''',
-                    (
-                        new_uuid(),
-                        uid,
-                        nome_forca,
-                        int(f.get('ordem_forca') or idx),
-                        exigidas,
-                        max_arm,
-                        exigidas,
-                        voltas_f,
-                        (f.get('premiacao_descricao') or 'Acertar a volta de mata classifica para a final').strip(),
-                        ts,
-                    )
-                )
-        else:
-            _garantir_forcas_padrao(conn, uid, armadas_class, voltas_mata)
+        _garantir_forcas_padrao(conn, uid, armadas_class, voltas_mata)
 
         conn.commit()
         criada = _row_to_dict(conn.execute('SELECT * FROM modalidades WHERE uuid = ?', (uid,)).fetchone())
@@ -393,72 +369,6 @@ def api_modalidades(rodeio_uuid):
             conn.execute('SELECT * FROM regras_forca WHERE modalidade_uuid = ? ORDER BY ordem_forca ASC', (uid,)).fetchall()
         )
         return jsonify({'ok': True, 'modalidade': criada}), 201
-    except Exception as exc:
-        conn.rollback()
-        return jsonify({'erro': str(exc)}), 500
-    finally:
-        conn.close()
-
-
-@app.route('/api/modalidades/<modalidade_uuid>/forcas', methods=['POST'])
-def api_adicionar_forca(modalidade_uuid):
-    conn = get_db()
-    try:
-        mod = _row_to_dict(conn.execute('SELECT * FROM modalidades WHERE uuid = ?', (modalidade_uuid,)).fetchone())
-        if not mod:
-            return jsonify({'erro': 'Modalidade não encontrada'}), 404
-
-        _garantir_colunas_extras(conn)
-
-        data = request.get_json(silent=True) or {}
-        nome_forca = (data.get('nome_forca') or '').strip()
-        if not nome_forca:
-            return jsonify({'erro': 'Nome da força é obrigatório'}), 400
-
-        uid = new_uuid()
-        ts = now_iso()
-        exigidas = max(
-            1,
-            int(data.get('armadas_exigidas') if data.get('armadas_exigidas') not in (None, '')
-                else (data.get('armadas_min') if data.get('armadas_min') not in (None, '')
-                      else mod['armadas_classificatoria']))
-        )
-        max_arm = max(
-            exigidas,
-            int(data.get('armadas_max') if data.get('armadas_max') not in (None, '')
-                else mod['armadas_classificatoria'])
-        )
-        voltas_mata = max(
-            1,
-            int(data.get('voltas_mata_mata') if data.get('voltas_mata_mata') not in (None, '')
-                else (mod['voltas_mata_mata'] or 1))
-        )
-
-        conn.execute(
-            '''
-            INSERT INTO regras_forca (
-                uuid, modalidade_uuid, nome_forca, ordem_forca,
-                armadas_min, armadas_max, armadas_exigidas, voltas_mata_mata,
-                premiacao_descricao, updated_at, synced
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
-            ''',
-            (
-                uid,
-                modalidade_uuid,
-                nome_forca,
-                int(data.get('ordem_forca') or 1),
-                exigidas,
-                max_arm,
-                exigidas,
-                voltas_mata,
-                (data.get('premiacao_descricao') or 'Acertar a volta de mata classifica para a final').strip(),
-                ts,
-            )
-        )
-        conn.commit()
-        forca = _row_to_dict(conn.execute('SELECT * FROM regras_forca WHERE uuid = ?', (uid,)).fetchone())
-        return jsonify({'ok': True, 'forca': forca}), 201
     except Exception as exc:
         conn.rollback()
         return jsonify({'erro': str(exc)}), 500
@@ -526,7 +436,7 @@ def api_inscricoes(rodeio_uuid):
             modalidade_uuid = (request.args.get('modalidade_uuid') or '').strip()
             forca_filtro = (request.args.get('forca') or '').strip().upper()
             sql = '''
-                SELECT i.*, m.nome AS modalidade_nome, m.valor_inscricao
+                SELECT i.*, m.nome AS modalidade_nome, m.valor_inscricao, m.armadas_classificatoria, m.voltas_mata_mata
                 FROM inscricoes i
                 JOIN modalidades m ON m.uuid = i.modalidade_uuid
                 WHERE i.rodeio_uuid = ?
@@ -663,6 +573,82 @@ def api_inscricoes(rodeio_uuid):
         return jsonify({'ok': True, 'inscricao': criada}), 201
     except Exception as exc:
         conn.rollback()
+        return jsonify({'erro': str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route('/api/rodeios/<rodeio_uuid>/planilhas', methods=['GET'])
+def api_planilhas_rodeio(rodeio_uuid):
+    conn = get_db()
+    try:
+        rodeio = _row_to_dict(conn.execute('SELECT * FROM rodeios WHERE uuid = ?', (rodeio_uuid,)).fetchone())
+        if not rodeio:
+            return jsonify({'erro': 'Rodeio não encontrado'}), 404
+
+        _garantir_colunas_extras(conn)
+        tamanho_padrao = int(rodeio.get('tamanho_planilha') or 20)
+        tamanho_planilha = max(1, min(200, int(request.args.get('tamanho') or tamanho_padrao)))
+        modalidade_uuid = (request.args.get('modalidade_uuid') or '').strip()
+
+        sql = '''
+            SELECT i.*, m.nome AS modalidade_nome, m.armadas_classificatoria, m.voltas_mata_mata
+            FROM inscricoes i
+            JOIN modalidades m ON m.uuid = i.modalidade_uuid
+            WHERE i.rodeio_uuid = ?
+        '''
+        params = [rodeio_uuid]
+        if modalidade_uuid:
+            sql += ' AND i.modalidade_uuid = ?'
+            params.append(modalidade_uuid)
+        sql += ' ORDER BY m.id ASC, i.numero_ordem ASC, i.id ASC'
+
+        rows = conn.execute(sql, tuple(params)).fetchall()
+
+        regras_map = {}
+        for rf in _rows_to_list(conn.execute('SELECT * FROM regras_forca').fetchall()):
+            key = (rf['modalidade_uuid'], (rf.get('nome_forca') or '').upper())
+            regras_map[key] = rf
+
+        itens = []
+        for r in rows:
+            item = _row_to_dict(r)
+            forca = (item.get('forca') or 'A').upper()
+            item['forca'] = forca
+            try:
+                item['integrantes'] = json.loads(item.get('integrantes_json') or '[]')
+            except Exception:
+                item['integrantes'] = []
+
+            rf = regras_map.get((item['modalidade_uuid'], f'FORÇA {forca}')) or regras_map.get((item['modalidade_uuid'], forca))
+            item['armadas_exigidas'] = int(rf['armadas_exigidas']) if (rf and rf.get('armadas_exigidas')) else int(item.get('armadas_classificatoria') or 5)
+            item['armadas_total'] = int(rf['armadas_max']) if (rf and rf.get('armadas_max')) else int(item.get('armadas_classificatoria') or 5)
+            item['voltas_mata_mata'] = int(rf['voltas_mata_mata']) if (rf and rf.get('voltas_mata_mata')) else int(item.get('voltas_mata_mata') or 1)
+            itens.append(item)
+
+        planilhas = []
+        total_planilhas = math.ceil(len(itens) / tamanho_planilha) if itens else 0
+        for idx in range(total_planilhas):
+            inicio = idx * tamanho_planilha
+            fim = inicio + tamanho_planilha
+            lote = itens[inicio:fim]
+            planilhas.append({
+                'numero_planilha': idx + 1,
+                'titulo': f'Planilha {idx + 1:02d}',
+                'faixa_ordem': f"#{lote[0]['numero_ordem']} ao #{lote[-1]['numero_ordem']}",
+                'quantidade_equipes': len(lote),
+                'capacidade_maxima': tamanho_planilha,
+                'inscricoes': lote,
+            })
+
+        return jsonify({
+            'rodeio_uuid': rodeio_uuid,
+            'tamanho_planilha': tamanho_planilha,
+            'total_inscricoes': len(itens),
+            'total_planilhas': total_planilhas,
+            'planilhas': planilhas,
+        }), 200
+    except Exception as exc:
         return jsonify({'erro': str(exc)}), 500
     finally:
         conn.close()

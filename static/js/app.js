@@ -3,6 +3,7 @@ const state = {
   rodeioSelecionado: null,
   modalidades: [],
   inscricoes: [],
+  planilhas: [],
   usuario: null,
 };
 
@@ -57,9 +58,14 @@ function initTabs() {
       btn.classList.add('active');
       const panel = el(`tab-${target}`);
       if (panel) panel.classList.add('active');
+
       if (target === 'inscricoes' && state.rodeioSelecionado) {
         atualizarResumoRegraForcaInscricao();
         carregarInscricoes(state.rodeioSelecionado.uuid);
+      }
+      if (target === 'mangueira' && state.rodeioSelecionado) {
+        sincronizarControleTamanhoPlanilha();
+        carregarPlanilhas(state.rodeioSelecionado.uuid);
       }
       if (target === 'sync') carregarSyncStatus();
     });
@@ -145,12 +151,15 @@ async function carregarRodeios() {
   atualizarCabecalhoRodeio();
 
   if (state.rodeioSelecionado) {
+    sincronizarControleTamanhoPlanilha();
     await carregarModalidades(state.rodeioSelecionado.uuid);
     await carregarInscricoes(state.rodeioSelecionado.uuid);
+    await carregarPlanilhas(state.rodeioSelecionado.uuid);
   } else {
     renderModalidades([]);
     atualizarSelectsModalidadeInscricao([]);
     renderInscricoes([]);
+    renderPlanilhas({ planilhas: [], total_inscricoes: 0, total_planilhas: 0, tamanho_planilha: 20 });
   }
 }
 
@@ -169,6 +178,7 @@ function atualizarCabecalhoRodeio() {
 
   const r = state.rodeioSelecionado;
   const cancha = extrairCancha(r);
+  const tamPlanilha = Number(r.tamanho_planilha || 20);
   const localStr = [r.parque, cancha, r.cidade ? `${r.cidade}/${r.uf || 'RS'}` : ''].filter(Boolean).join(' • ');
 
   if (label) label.textContent = `${r.nome} • ${localStr || (r.tipo_rodeio || 'Rodeio')}`;
@@ -183,8 +193,8 @@ function atualizarCabecalhoRodeio() {
     chips.innerHTML = `
       ${r.tipo_rodeio ? `<span class="forca-chip">${r.tipo_rodeio}</span>` : ''}
       ${cancha ? `<span class="forca-chip"><strong>Cancha:</strong> ${cancha}</span>` : ''}
+      <span class="forca-chip"><strong>Planilhas:</strong> de ${tamPlanilha} em ${tamPlanilha}</span>
       ${r.cidade ? `<span class="forca-chip">${r.cidade}/${r.uf || 'RS'}</span>` : ''}
-      ${r.observacoes_regulamento && !r.observacoes_regulamento.startsWith('Cancha:') ? `<span class="forca-chip">${r.observacoes_regulamento}</span>` : ''}
     `;
   }
 }
@@ -201,6 +211,7 @@ function renderRodeios() {
     const div = document.createElement('div');
     const selected = state.rodeioSelecionado && state.rodeioSelecionado.uuid === r.uuid;
     const cancha = extrairCancha(r);
+    const tamPlanilha = Number(r.tamanho_planilha || 20);
     div.className = `item-box ${selected ? 'selected' : ''}`;
     div.innerHTML = `
       <div>
@@ -209,6 +220,7 @@ function renderRodeios() {
           ${r.tipo_rodeio || 'Rodeio'}
           ${cancha ? ' • ' + cancha : ''}
           ${r.cidade ? ' • ' + r.cidade + '/' + (r.uf || 'RS') : ''}
+          • Planilhas de ${tamPlanilha} em ${tamPlanilha}
         </div>
       </div>
       <button class="btn ${selected ? 'btn-primary' : 'btn-secondary'} btn-sm" type="button">${selected ? 'Aberto' : 'Abrir'}</button>
@@ -218,8 +230,10 @@ function renderRodeios() {
       atualizarVisibilidadeFluxoRodeio();
       renderRodeios();
       atualizarCabecalhoRodeio();
+      sincronizarControleTamanhoPlanilha();
       await carregarModalidades(r.uuid);
       await carregarInscricoes(r.uuid);
+      await carregarPlanilhas(r.uuid);
     });
     box.appendChild(div);
   });
@@ -338,6 +352,7 @@ function renderModalidades(modalidades) {
             }),
           });
           await carregarModalidades(state.rodeioSelecionado.uuid);
+          await carregarPlanilhas(state.rodeioSelecionado.uuid);
           await carregarSyncStatus();
         } catch (err) {
           alert(err.message);
@@ -352,6 +367,8 @@ function renderModalidades(modalidades) {
 function atualizarSelectsModalidadeInscricao(modalidades) {
   const selForm = el('selectModalidadeInscricao');
   const selFiltro = el('filtroModalidadeInscricoes');
+  const selFiltroPlan = el('filtroModalidadePlanilhas');
+
   if (selForm) {
     const atual = selForm.value;
     selForm.innerHTML = '<option value="">Selecione uma modalidade...</option>';
@@ -369,19 +386,20 @@ function atualizarSelectsModalidadeInscricao(modalidades) {
     renderCamposIntegrantes();
   }
 
-  if (selFiltro) {
-    const atualFiltro = selFiltro.value;
-    selFiltro.innerHTML = '<option value="">Todas modalidades</option>';
+  [selFiltro, selFiltroPlan].forEach((sel) => {
+    if (!sel) return;
+    const atualFiltro = sel.value;
+    sel.innerHTML = '<option value="">Todas modalidades</option>';
     modalidades.forEach((m) => {
       const opt = document.createElement('option');
       opt.value = m.uuid;
       opt.textContent = m.nome;
-      selFiltro.appendChild(opt);
+      sel.appendChild(opt);
     });
     if (atualFiltro && modalidades.some((m) => m.uuid === atualFiltro)) {
-      selFiltro.value = atualFiltro;
+      sel.value = atualFiltro;
     }
-  }
+  });
 }
 
 function atualizarResumoRegraForcaInscricao() {
@@ -487,6 +505,7 @@ function renderInscricoes(inscricoes) {
   const resumo = el('resumoFinanceiroInscricoes');
   if (!box) return;
 
+  const tamPlanilha = Number(state.rodeioSelecionado?.tamanho_planilha || 20);
   const totalArrecadado = inscricoes.reduce((acc, item) => acc + Number(item.valor_pago || 0), 0);
   const qtdPagas = inscricoes.filter((i) => i.status_pagamento === 'pago').length;
   if (resumo) {
@@ -504,7 +523,7 @@ function renderInscricoes(inscricoes) {
   }
 
   box.innerHTML = '';
-  inscricoes.forEach((insc) => {
+  inscricoes.forEach((insc, index) => {
     const div = document.createElement('div');
     div.className = 'item-box';
     div.style.flexWrap = 'wrap';
@@ -513,6 +532,7 @@ function renderInscricoes(inscricoes) {
       .map((c) => `${c.nome}${c.ctg_piquete ? ' (' + c.ctg_piquete + ')' : ''}`)
       .join(' • ');
 
+    const numeroPlanilha = Math.floor(index / tamPlanilha) + 1;
     const forcaLetra = (insc.forca || 'A').toUpperCase();
     const isPago = insc.status_pagamento === 'pago';
     const badgePgto = isPago
@@ -524,8 +544,9 @@ function renderInscricoes(inscricoes) {
     div.innerHTML = `
       <div>
         <div class="item-title">#${insc.numero_ordem} — ${insc.nome_equipe}</div>
-        <div class="item-meta"><strong>${insc.modalidade_nome}</strong> • <strong>Força ${forcaLetra}</strong> • ${nomesIntegrantes}</div>
+        <div class="item-meta"><strong>${insc.modalidade_nome}</strong> • <strong>Força ${forcaLetra}</strong> • Planilha ${String(numeroPlanilha).padStart(2, '0')} • ${nomesIntegrantes}</div>
         <div class="forcas-list">
+          <span class="forca-chip">Planilha ${String(numeroPlanilha).padStart(2, '0')}</span>
           <span class="forca-chip">Força ${forcaLetra}</span>
           ${badgePgto}
         </div>
@@ -552,6 +573,7 @@ function renderInscricoes(inscricoes) {
             }),
           });
           await carregarInscricoes(state.rodeioSelecionado.uuid);
+          await carregarPlanilhas(state.rodeioSelecionado.uuid);
           await carregarSyncStatus();
         } catch (err) {
           alert(err.message);
@@ -560,6 +582,105 @@ function renderInscricoes(inscricoes) {
     }
 
     box.appendChild(div);
+  });
+}
+
+function sincronizarControleTamanhoPlanilha() {
+  const sel = el('selectTamanhoPlanilha');
+  const boxCustom = el('boxTamanhoPlanilhaCustom');
+  const inpCustom = el('inputTamanhoPlanilhaCustom');
+  if (!sel || !state.rodeioSelecionado) return;
+
+  const tam = String(state.rodeioSelecionado.tamanho_planilha || 20);
+  const opcoesPadrao = ['10', '15', '20', '25', '30', '40', '50'];
+  if (opcoesPadrao.includes(tam)) {
+    sel.value = tam;
+    boxCustom?.classList.add('hidden');
+  } else {
+    sel.value = 'custom';
+    boxCustom?.classList.remove('hidden');
+    if (inpCustom) inpCustom.value = tam;
+  }
+}
+
+async function carregarPlanilhas(rodeioUuid) {
+  const modUuid = el('filtroModalidadePlanilhas')?.value || '';
+  const selTam = el('selectTamanhoPlanilha')?.value || '20';
+  const tam =
+    selTam === 'custom'
+      ? Number(el('inputTamanhoPlanilhaCustom')?.value || 20)
+      : Number(selTam || state.rodeioSelecionado?.tamanho_planilha || 20);
+
+  const params = new URLSearchParams();
+  params.set('tamanho', String(Math.max(1, tam)));
+  if (modUuid) params.set('modalidade_uuid', modUuid);
+
+  const data = await api(`/api/rodeios/${rodeioUuid}/planilhas?${params.toString()}`);
+  state.planilhas = data.planilhas || [];
+  renderPlanilhas(data);
+}
+
+function renderPlanilhas(data) {
+  const box = el('listaPlanilhas');
+  const resumo = el('resumoPlanilhasGeradas');
+  if (!box) return;
+
+  const totalInsc = Number(data.total_inscricoes || 0);
+  const totalPlan = Number(data.total_planilhas || 0);
+  const tam = Number(data.tamanho_planilha || 20);
+
+  if (resumo) {
+    resumo.textContent = `${totalInsc} inscrição(ões) • ${totalPlan} planilha(s) gerada(s) no padrão de ${tam} em ${tam}`;
+  }
+
+  if (!data.planilhas || !data.planilhas.length) {
+    box.innerHTML = '<p class="muted">Nenhuma inscrição cadastrada ainda para gerar planilhas.</p>';
+    return;
+  }
+
+  box.innerHTML = '';
+  data.planilhas.forEach((plan) => {
+    const cardPlan = document.createElement('div');
+    cardPlan.className = 'item-box';
+    cardPlan.style.flexDirection = 'column';
+    cardPlan.style.alignItems = 'stretch';
+
+    const linhasHtml = (plan.inscricoes || [])
+      .map((insc, idxNaPlanilha) => {
+        const lacadores = (insc.integrantes || [])
+          .map((c) => `${c.nome}${c.ctg_piquete ? ' (' + c.ctg_piquete + ')' : ''}`)
+          .join(' / ');
+        return `
+          <div class="item-box" style="margin-top:8px;flex-wrap:wrap;gap:10px;">
+            <div>
+              <div class="item-title">Pos. ${idxNaPlanilha + 1} (Ordem #${insc.numero_ordem}) — ${insc.nome_equipe}</div>
+              <div class="item-meta">
+                <strong>${insc.modalidade_nome}</strong> • <strong>Força ${insc.forca}</strong> •
+                Meta: <strong>${insc.armadas_exigidas}/${insc.armadas_total} armadas</strong> + ${insc.voltas_mata_mata} volta de mata •
+                ${lacadores}
+              </div>
+            </div>
+            <div class="forcas-list">
+              <span class="forca-chip">Força ${insc.forca}</span>
+              <span class="forca-chip">${insc.status_pagamento === 'pago' ? 'PAGO' : 'PENDENTE'}</span>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    cardPlan.innerHTML = `
+      <div class="section-head-flex">
+        <div>
+          <div class="item-title">${plan.titulo} (${plan.faixa_ordem})</div>
+          <div class="item-meta">${plan.quantidade_equipes} de ${plan.capacidade_maxima} vagas preenchidas nesta planilha</div>
+        </div>
+        <span class="forca-chip"><strong>${plan.titulo}</strong> • ${plan.quantidade_equipes}/${plan.capacidade_maxima}</span>
+      </div>
+      <div class="mt-12">${linhasHtml}</div>
+    `;
+
+    box.appendChild(cardPlan);
   });
 }
 
@@ -615,6 +736,7 @@ function configurarForms() {
       if (el('selectVoltasMata')) el('selectVoltasMata').value = '1';
       if (el('inputValorModalidade')) el('inputValorModalidade').value = '0.00';
       await carregarModalidades(state.rodeioSelecionado.uuid);
+      await carregarPlanilhas(state.rodeioSelecionado.uuid);
       await carregarSyncStatus();
     } catch (err) {
       alert(err.message);
@@ -643,6 +765,48 @@ function configurarForms() {
   el('filtroForcaInscricoes')?.addEventListener('change', async () => {
     if (state.rodeioSelecionado) {
       await carregarInscricoes(state.rodeioSelecionado.uuid);
+    }
+  });
+
+  el('btnIrParaPlanilhas')?.addEventListener('click', () => {
+    document.querySelector('.tab-btn[data-tab="mangueira"]')?.click();
+  });
+
+  el('selectTamanhoPlanilha')?.addEventListener('change', async (e) => {
+    const isCustom = e.target.value === 'custom';
+    el('boxTamanhoPlanilhaCustom')?.classList.toggle('hidden', !isCustom);
+    if (!isCustom && state.rodeioSelecionado) {
+      await carregarPlanilhas(state.rodeioSelecionado.uuid);
+    }
+  });
+
+  el('filtroModalidadePlanilhas')?.addEventListener('change', async () => {
+    if (state.rodeioSelecionado) {
+      await carregarPlanilhas(state.rodeioSelecionado.uuid);
+    }
+  });
+
+  el('btnSalvarTamanhoPlanilha')?.addEventListener('click', async () => {
+    if (!state.rodeioSelecionado) return;
+    const selVal = el('selectTamanhoPlanilha')?.value || '20';
+    const novoTamanho =
+      selVal === 'custom'
+        ? Math.max(1, Number(el('inputTamanhoPlanilhaCustom')?.value || 20))
+        : Number(selVal);
+
+    try {
+      await api(`/api/rodeios/${state.rodeioSelecionado.uuid}/planilha-config`, {
+        method: 'PATCH',
+        body: JSON.stringify({ tamanho_planilha: novoTamanho }),
+      });
+      state.rodeioSelecionado.tamanho_planilha = novoTamanho;
+      atualizarCabecalhoRodeio();
+      renderRodeios();
+      await carregarInscricoes(state.rodeioSelecionado.uuid);
+      await carregarPlanilhas(state.rodeioSelecionado.uuid);
+      await carregarSyncStatus();
+    } catch (err) {
+      alert(err.message);
     }
   });
 
@@ -696,6 +860,7 @@ function configurarForms() {
       }
       renderCamposIntegrantes();
       await carregarInscricoes(state.rodeioSelecionado.uuid);
+      await carregarPlanilhas(state.rodeioSelecionado.uuid);
       await carregarSyncStatus();
     } catch (err) {
       alert(err.message);
