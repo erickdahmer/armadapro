@@ -58,6 +58,7 @@ function initTabs() {
       const panel = el(`tab-${target}`);
       if (panel) panel.classList.add('active');
       if (target === 'inscricoes' && state.rodeioSelecionado) {
+        atualizarResumoRegraForcaInscricao();
         carregarInscricoes(state.rodeioSelecionado.uuid);
       }
       if (target === 'sync') carregarSyncStatus();
@@ -173,10 +174,10 @@ function atualizarCabecalhoRodeio() {
   if (label) label.textContent = `${r.nome} • ${localStr || (r.tipo_rodeio || 'Rodeio')}`;
   if (tituloDetalhe) tituloDetalhe.textContent = `Rodeio Ativo: ${r.nome}`;
   if (sub) {
-    sub.textContent = 'Cadastre os tipos de inscrição/modalidades, forças e voltas de mata-mata deste rodeio.';
+    sub.textContent = 'Configure modalidades, forças (A–D), armadas exigidas e volta de mata-mata decisiva para a final.';
   }
   if (subInsc) {
-    subInsc.textContent = `Rodeio: ${r.nome}${cancha ? ' • ' + cancha : ''} — escolha o tipo de inscrição e preencha os laçadores.`;
+    subInsc.textContent = `Rodeio: ${r.nome}${cancha ? ' • ' + cancha : ''} — escolha modalidade e força (A a D).`;
   }
   if (chips) {
     chips.innerHTML = `
@@ -226,11 +227,11 @@ function renderRodeios() {
 
 function configurarPresetsModalidade() {
   const presets = {
-    dupla: { nome: 'Dupla Oficial', integrantes: '2', classif: '4', mata: '2' },
-    quarteto: { nome: 'Quarteto', integrantes: '4', classif: '4', mata: '2' },
-    individual: { nome: 'Individual', integrantes: '1', classif: '4', mata: '2' },
-    pai_filho: { nome: 'Pai e Filho', integrantes: '2', classif: '3', mata: '1' },
-    prenda: { nome: 'Prenda', integrantes: '1', classif: '3', mata: '1' },
+    dupla: { nome: 'Dupla Oficial', integrantes: '2', classif: '5', mata: '1' },
+    quarteto: { nome: 'Quarteto', integrantes: '4', classif: '5', mata: '1' },
+    individual: { nome: 'Individual', integrantes: '1', classif: '5', mata: '1' },
+    pai_filho: { nome: 'Pai e Filho', integrantes: '2', classif: '5', mata: '1' },
+    prenda: { nome: 'Prenda', integrantes: '1', classif: '5', mata: '1' },
   };
 
   document.querySelectorAll('#presetsModalidade [data-preset]').forEach((btn) => {
@@ -251,6 +252,7 @@ async function carregarModalidades(rodeioUuid) {
   state.modalidades = data.modalidades || [];
   renderModalidades(state.modalidades);
   atualizarSelectsModalidadeInscricao(state.modalidades);
+  atualizarResumoRegraForcaInscricao();
 }
 
 function renderModalidades(modalidades) {
@@ -271,69 +273,76 @@ function renderModalidades(modalidades) {
     div.style.flexDirection = 'column';
     div.style.alignItems = 'stretch';
 
-    const forcasHtml = (m.regras_forca || []).length
-      ? (m.regras_forca || [])
-          .map(
-            (f) =>
-              `<span class="forca-chip"><strong>${f.nome_forca}</strong>: ${f.armadas_min} a ${f.armadas_max} armadas • Mata: ${f.voltas_mata_mata ?? m.voltas_mata_mata} volta(s)</span>`
-          )
+    const forcas = m.regras_forca || [];
+    const forcasHtml = forcas.length
+      ? forcas
+          .map((f) => {
+            const exigidas = f.armadas_exigidas || f.armadas_min || m.armadas_classificatoria;
+            const totalArm = f.armadas_max || m.armadas_classificatoria;
+            const voltas = f.voltas_mata_mata || m.voltas_mata_mata || 1;
+            return `
+              <div class="item-box" style="margin-top:8px;flex-wrap:wrap;gap:12px;">
+                <div>
+                  <div class="item-title">${f.nome_forca}</div>
+                  <div class="item-meta">
+                    Classificatória: <strong>${exigidas} de ${totalArm} armadas</strong> •
+                    Volta de mata: <strong>${voltas} volta(s)</strong> (acertar classifica p/ final)
+                  </div>
+                </div>
+                <form class="form-grid form-edit-forca" data-forca-uuid="${f.uuid}" style="grid-template-columns:repeat(3,minmax(90px,1fr)) auto;align-items:end;gap:8px;">
+                  <label>
+                    Armadas Exigidas
+                    <input type="number" name="armadas_exigidas" min="1" max="30" required value="${exigidas}" />
+                  </label>
+                  <label>
+                    Total Armadas
+                    <input type="number" name="armadas_max" min="1" max="30" required value="${totalArm}" />
+                  </label>
+                  <label>
+                    Voltas Mata
+                    <input type="number" name="voltas_mata_mata" min="1" max="10" required value="${voltas}" />
+                  </label>
+                  <button class="btn btn-secondary btn-sm" type="submit">Salvar</button>
+                </form>
+              </div>
+            `;
+          })
           .join('')
-      : '<span class="muted">Sem forças cadastradas.</span>';
+      : '<p class="muted">Sem forças cadastradas.</p>';
 
     div.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
         <div>
           <div class="item-title">${m.nome} (${m.integrantes_por_equipe} por equipe)</div>
           <div class="item-meta">
-            Classificatória: <strong>${m.armadas_classificatoria} armadas</strong> •
-            Mata-mata: <strong>${m.voltas_mata_mata} volta(s)</strong> •
+            Base: <strong>${m.armadas_classificatoria} armadas</strong> •
+            Volta de mata: <strong>${m.voltas_mata_mata} volta(s) p/ final</strong> •
             Valor: R$ ${Number(m.valor_inscricao || 0).toFixed(2)}
           </div>
         </div>
       </div>
-      <div class="forcas-list">${forcasHtml}</div>
-      <form class="form-grid form-add-forca mt-12" data-mod-uuid="${m.uuid}">
-        <label>
-          Força
-          <input type="text" name="nome_forca" list="listaTiposInscricao" required placeholder="Ex.: Força A" />
-        </label>
-        <label>
-          Armadas Mín.
-          <input type="number" name="armadas_min" min="0" max="30" required value="${m.armadas_classificatoria}" />
-        </label>
-        <label>
-          Armadas Máx.
-          <input type="number" name="armadas_max" min="0" max="30" required value="${m.armadas_classificatoria}" />
-        </label>
-        <label>
-          Voltas Mata-Mata
-          <input type="number" name="voltas_mata_mata" min="0" max="20" placeholder="${m.voltas_mata_mata}" />
-        </label>
-        <div class="full">
-          <button class="btn btn-secondary btn-sm" type="submit">+ Adicionar Força</button>
-        </div>
-      </form>
+      <div class="mt-12">${forcasHtml}</div>
     `;
 
-    div.querySelector('.form-add-forca').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const formEl = e.currentTarget;
-      const fd = new FormData(formEl);
-      try {
-        await api(`/api/modalidades/${formEl.dataset.modUuid}/forcas`, {
-          method: 'POST',
-          body: JSON.stringify({
-            nome_forca: fd.get('nome_forca'),
-            armadas_min: Number(fd.get('armadas_min')),
-            armadas_max: Number(fd.get('armadas_max')),
-            voltas_mata_mata: fd.get('voltas_mata_mata') === '' ? null : Number(fd.get('voltas_mata_mata')),
-          }),
-        });
-        formEl.reset();
-        await carregarModalidades(state.rodeioSelecionado.uuid);
-      } catch (err) {
-        alert(err.message);
-      }
+    div.querySelectorAll('.form-edit-forca').forEach((formForca) => {
+      formForca.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fd = new FormData(formForca);
+        try {
+          await api(`/api/forcas/${formForca.dataset.forcaUuid}`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              armadas_exigidas: Number(fd.get('armadas_exigidas')),
+              armadas_max: Number(fd.get('armadas_max')),
+              voltas_mata_mata: Number(fd.get('voltas_mata_mata')),
+            }),
+          });
+          await carregarModalidades(state.rodeioSelecionado.uuid);
+          await carregarSyncStatus();
+        } catch (err) {
+          alert(err.message);
+        }
+      });
     });
 
     box.appendChild(div);
@@ -362,7 +371,7 @@ function atualizarSelectsModalidadeInscricao(modalidades) {
 
   if (selFiltro) {
     const atualFiltro = selFiltro.value;
-    selFiltro.innerHTML = '<option value="">Todas as modalidades</option>';
+    selFiltro.innerHTML = '<option value="">Todas modalidades</option>';
     modalidades.forEach((m) => {
       const opt = document.createElement('option');
       opt.value = m.uuid;
@@ -373,6 +382,37 @@ function atualizarSelectsModalidadeInscricao(modalidades) {
       selFiltro.value = atualFiltro;
     }
   }
+}
+
+function atualizarResumoRegraForcaInscricao() {
+  const infoBox = el('infoRegraForcaInscricao');
+  const selMod = el('selectModalidadeInscricao');
+  const selForca = el('selectForcaInscricao');
+  if (!infoBox || !selMod || !selForca) return;
+
+  const mod = state.modalidades.find((m) => m.uuid === selMod.value);
+  const letra = (selForca.value || 'A').toUpperCase();
+
+  if (!mod) {
+    infoBox.innerHTML = '<span class="muted">Cadastre uma modalidade na aba Rodeios para ver as armadas da força.</span>';
+    return;
+  }
+
+  const regra = (mod.regras_forca || []).find(
+    (f) => (f.nome_forca || '').toUpperCase().includes(`FORÇA ${letra}`) || (f.nome_forca || '').toUpperCase() === letra
+  );
+
+  const exigidas = regra?.armadas_exigidas || regra?.armadas_min || mod.armadas_classificatoria || 5;
+  const totalArm = regra?.armadas_max || mod.armadas_classificatoria || 5;
+  const voltasMata = regra?.voltas_mata_mata || mod.voltas_mata_mata || 1;
+
+  infoBox.innerHTML = `
+    <div class="item-title">Força ${letra} — ${mod.nome}</div>
+    <div class="item-meta mt-12">
+      Meta na classificatória: <strong>${exigidas} de ${totalArm} armadas</strong> •
+      Volta de mata: <strong>${voltasMata} volta(s)</strong> (acertar a volta de mata classifica para a final).
+    </div>
+  `;
 }
 
 function renderCamposIntegrantes() {
@@ -386,6 +426,7 @@ function renderCamposIntegrantes() {
   if (!mod) {
     container.innerHTML = '<p class="muted">Cadastre uma modalidade na aba Rodeios para inscrever equipes.</p>';
     if (inputValor) inputValor.value = '0.00';
+    atualizarResumoRegraForcaInscricao();
     return;
   }
 
@@ -393,6 +434,8 @@ function renderCamposIntegrantes() {
     const val = Number(mod.valor_inscricao || 0);
     inputValor.value = selStatus.value === 'pago' ? val.toFixed(2) : '0.00';
   }
+
+  atualizarResumoRegraForcaInscricao();
 
   const qtd = Math.max(1, Number(mod.integrantes_por_equipe || 1));
   container.innerHTML = '';
@@ -427,8 +470,13 @@ function renderCamposIntegrantes() {
 }
 
 async function carregarInscricoes(rodeioUuid) {
-  const filtro = el('filtroModalidadeInscricoes')?.value || '';
-  const query = filtro ? `?modalidade_uuid=${encodeURIComponent(filtro)}` : '';
+  const filtroMod = el('filtroModalidadeInscricoes')?.value || '';
+  const filtroForca = el('filtroForcaInscricoes')?.value || '';
+  const params = new URLSearchParams();
+  if (filtroMod) params.set('modalidade_uuid', filtroMod);
+  if (filtroForca) params.set('forca', filtroForca);
+  const query = params.toString() ? `?${params.toString()}` : '';
+
   const data = await api(`/api/rodeios/${rodeioUuid}/inscricoes${query}`);
   state.inscricoes = data.inscricoes || [];
   renderInscricoes(state.inscricoes);
@@ -465,6 +513,7 @@ function renderInscricoes(inscricoes) {
       .map((c) => `${c.nome}${c.ctg_piquete ? ' (' + c.ctg_piquete + ')' : ''}`)
       .join(' • ');
 
+    const forcaLetra = (insc.forca || 'A').toUpperCase();
     const isPago = insc.status_pagamento === 'pago';
     const badgePgto = isPago
       ? `<span class="forca-chip" style="border-color:var(--ok);color:#6ee799;">PAGO • R$ ${Number(insc.valor_pago || 0).toFixed(2)}${insc.forma_pagamento ? ' (' + insc.forma_pagamento + ')' : ''}</span>`
@@ -475,8 +524,11 @@ function renderInscricoes(inscricoes) {
     div.innerHTML = `
       <div>
         <div class="item-title">#${insc.numero_ordem} — ${insc.nome_equipe}</div>
-        <div class="item-meta"><strong>${insc.modalidade_nome}</strong> • ${nomesIntegrantes}</div>
-        <div class="forcas-list">${badgePgto}</div>
+        <div class="item-meta"><strong>${insc.modalidade_nome}</strong> • <strong>Força ${forcaLetra}</strong> • ${nomesIntegrantes}</div>
+        <div class="forcas-list">
+          <span class="forca-chip">Força ${forcaLetra}</span>
+          ${badgePgto}
+        </div>
       </div>
       <div>
         ${
@@ -542,6 +594,9 @@ function configurarForms() {
     }
     const formEl = e.currentTarget;
     const fd = new FormData(formEl);
+    const armClass = Number(fd.get('armadas_classificatoria') || 5);
+    const voltasMata = Number(fd.get('voltas_mata_mata') || 1);
+
     try {
       await api(`/api/rodeios/${state.rodeioSelecionado.uuid}/modalidades`, {
         method: 'POST',
@@ -549,15 +604,15 @@ function configurarForms() {
           nome: fd.get('nome'),
           integrantes_por_equipe: Number(fd.get('integrantes_por_equipe')),
           valor_inscricao: Number(fd.get('valor_inscricao')),
-          armadas_classificatoria: Number(fd.get('armadas_classificatoria')),
-          voltas_mata_mata: Number(fd.get('voltas_mata_mata')),
+          armadas_classificatoria: armClass,
+          voltas_mata_mata: voltasMata,
           criterio_desempate: fd.get('criterio_desempate'),
         }),
       });
       formEl.reset();
       if (el('selectIntegrantesModalidade')) el('selectIntegrantesModalidade').value = '2';
-      if (el('selectArmadasClass')) el('selectArmadasClass').value = '4';
-      if (el('selectVoltasMata')) el('selectVoltasMata').value = '2';
+      if (el('selectArmadasClass')) el('selectArmadasClass').value = '5';
+      if (el('selectVoltasMata')) el('selectVoltasMata').value = '1';
       if (el('inputValorModalidade')) el('inputValorModalidade').value = '0.00';
       await carregarModalidades(state.rodeioSelecionado.uuid);
       await carregarSyncStatus();
@@ -567,6 +622,7 @@ function configurarForms() {
   });
 
   el('selectModalidadeInscricao')?.addEventListener('change', renderCamposIntegrantes);
+  el('selectForcaInscricao')?.addEventListener('change', atualizarResumoRegraForcaInscricao);
 
   el('selectStatusPagamento')?.addEventListener('change', () => {
     const selMod = el('selectModalidadeInscricao');
@@ -584,6 +640,12 @@ function configurarForms() {
     }
   });
 
+  el('filtroForcaInscricoes')?.addEventListener('change', async () => {
+    if (state.rodeioSelecionado) {
+      await carregarInscricoes(state.rodeioSelecionado.uuid);
+    }
+  });
+
   el('formNovaInscricao')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!state.rodeioSelecionado) {
@@ -593,6 +655,7 @@ function configurarForms() {
     const formEl = e.currentTarget;
     const fd = new FormData(formEl);
     const modalidadeUuid = fd.get('modalidade_uuid');
+    const forcaSelecionada = (fd.get('forca') || 'A').toUpperCase();
     const mod = state.modalidades.find((m) => m.uuid === modalidadeUuid);
     if (!mod) {
       alert('Selecione uma modalidade válida.');
@@ -616,6 +679,7 @@ function configurarForms() {
         method: 'POST',
         body: JSON.stringify({
           modalidade_uuid: modalidadeUuid,
+          forca: forcaSelecionada,
           nome_equipe: fd.get('nome_equipe'),
           integrantes,
           status_pagamento: fd.get('status_pagamento'),
@@ -626,6 +690,9 @@ function configurarForms() {
       formEl.reset();
       if (el('selectModalidadeInscricao')) {
         el('selectModalidadeInscricao').value = modalidadeUuid;
+      }
+      if (el('selectForcaInscricao')) {
+        el('selectForcaInscricao').value = forcaSelecionada;
       }
       renderCamposIntegrantes();
       await carregarInscricoes(state.rodeioSelecionado.uuid);

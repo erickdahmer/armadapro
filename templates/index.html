@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ArmadaPro — Gestão de Rodeios de Laço Comprido</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=4" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=5" />
 </head>
 <body>
   <!-- TELA INICIAL: LOGIN -->
@@ -97,7 +97,7 @@
         <div class="grid-2">
           <div class="card" id="cardNovoRodeio">
             <h2>Novo Rodeio</h2>
-            <p class="muted">Cadastre o evento para liberar detalhes, modalidades e inscrições.</p>
+            <p class="muted">Cadastre o evento para liberar detalhes, forças (A a D), armadas e inscrições.</p>
 
             <form id="formNovoRodeio" class="form-grid mt-12">
               <label class="full">
@@ -145,8 +145,8 @@
                 Regulamento / Critério Base
                 <select name="observacoes_regulamento">
                   <option value="Padrão MTG-RS" selected>Padrão MTG-RS</option>
+                  <option value="Acertar a volta de mata classifica para a final">Acertar a volta de mata classifica para a final</option>
                   <option value="Laço Comprido Livre (Racha Direto)">Laço Comprido Livre (Racha Direto)</option>
-                  <option value="Com Repescagem / Segunda Chance">Com Repescagem / Segunda Chance</option>
                   <option value="Regulamento Próprio do Parque">Regulamento Próprio do Parque</option>
                 </select>
               </label>
@@ -163,7 +163,7 @@
             <div class="section-head-flex">
               <div>
                 <h2>Rodeios Cadastrados</h2>
-                <p class="muted">Selecione um rodeio para abrir os detalhes e tipos de inscrição.</p>
+                <p class="muted">Selecione um rodeio para abrir os detalhes, forças A–D e inscrições.</p>
               </div>
             </div>
             <div id="listaRodeios" class="stack mt-12"></div>
@@ -215,34 +215,38 @@
               </label>
 
               <label>
-                Armadas Classificatórias
+                Armadas Classificatórias (Base)
                 <select id="selectArmadasClass" name="armadas_classificatoria">
                   <option value="2">2 armadas</option>
                   <option value="3">3 armadas</option>
-                  <option value="4" selected>4 armadas</option>
-                  <option value="5">5 armadas</option>
+                  <option value="4">4 armadas</option>
+                  <option value="5" selected>5 armadas</option>
                   <option value="6">6 armadas</option>
                 </select>
               </label>
 
               <label>
-                Voltas de Mata-Mata
+                Volta de Mata (Decisiva p/ Final)
                 <select id="selectVoltasMata" name="voltas_mata_mata">
-                  <option value="0">0 (Sem mata-mata)</option>
-                  <option value="1">1 volta</option>
-                  <option value="2" selected>2 voltas</option>
-                  <option value="3">3 voltas</option>
+                  <option value="1" selected>1 volta de mata (acertar vai p/ final)</option>
+                  <option value="2">2 voltas de mata</option>
                 </select>
               </label>
 
               <label>
-                Critério de Desempate
+                Critério de Classificação / Desempate
                 <select name="criterio_desempate">
+                  <option value="volta_mata_classificatoria" selected>Atingir armadas da força + acertar volta de mata p/ final</option>
                   <option value="armadas_seguidas">Armadas seguidas positivas</option>
                   <option value="racha_direto">Racha / Mata-mata direto</option>
-                  <option value="sorteio_ordem">Ordem de sorteio</option>
                 </select>
               </label>
+
+              <div class="full">
+                <p class="muted">
+                  <strong>Regra da Volta de Mata:</strong> cada força (A, B, C e D) exige um número de armadas na classificatória (ex.: Força A pega 5 de 5). Quem atinge a meta faz a <strong>volta de mata-mata</strong> — e <strong>quem acerta essa volta vai para a final</strong>.
+                </p>
+              </div>
 
               <div class="full">
                 <button class="btn btn-primary" type="submit">Salvar Tipo de Inscrição / Modalidade</button>
@@ -259,15 +263,29 @@
         <div class="grid-2">
           <div class="card">
             <h2>Nova Inscrição</h2>
-            <p class="muted" id="subtituloInscricao">Selecione a modalidade para preencher os laçadores.</p>
+            <p class="muted" id="subtituloInscricao">Selecione a modalidade e a força (A a D) para preencher os laçadores.</p>
 
             <form id="formNovaInscricao" class="form-grid mt-12">
-              <label class="full">
+              <label>
                 Tipo de Inscrição / Modalidade *
                 <select id="selectModalidadeInscricao" name="modalidade_uuid" required>
                   <option value="">Selecione uma modalidade...</option>
                 </select>
               </label>
+
+              <label>
+                Força *
+                <select id="selectForcaInscricao" name="forca" required>
+                  <option value="A" selected>Força A</option>
+                  <option value="B">Força B</option>
+                  <option value="C">Força C</option>
+                  <option value="D">Força D</option>
+                </select>
+              </label>
+
+              <div id="infoRegraForcaInscricao" class="full item-box" style="display:block;">
+                <span class="muted">Selecione a modalidade e a força para ver a meta de armadas e a volta de mata para a final.</span>
+              </div>
 
               <label class="full">
                 Nome da Equipe / Dupla (opcional — se vazio, gera pelos nomes dos laçadores)
@@ -312,9 +330,18 @@
                 <h2>Equipes Inscritas</h2>
                 <p class="muted" id="resumoFinanceiroInscricoes">0 inscrições • R$ 0,00 arrecadado</p>
               </div>
-              <select id="filtroModalidadeInscricoes" style="max-width:220px;">
-                <option value="">Todas as modalidades</option>
-              </select>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <select id="filtroForcaInscricoes" style="max-width:140px;">
+                  <option value="">Todas forças</option>
+                  <option value="A">Força A</option>
+                  <option value="B">Força B</option>
+                  <option value="C">Força C</option>
+                  <option value="D">Força D</option>
+                </select>
+                <select id="filtroModalidadeInscricoes" style="max-width:200px;">
+                  <option value="">Todas modalidades</option>
+                </select>
+              </div>
             </div>
 
             <div id="listaInscricoes" class="stack mt-12"></div>
@@ -326,7 +353,7 @@
       <section id="tab-mangueira" class="tab-panel">
         <div class="card">
           <h2>Controle de Mangueira &amp; Julgamento de Armadas</h2>
-          <p class="muted">Próxima etapa: fila de entrada na pista, lançamento de armada positiva/negativa e classificação automática por força/mata-mata.</p>
+          <p class="muted">Próxima etapa: fila de entrada na pista, lançamento de armada positiva/negativa, meta por força (A–D) e volta de mata decisiva para a final.</p>
         </div>
       </section>
 
@@ -334,7 +361,7 @@
       <section id="tab-aovivo" class="tab-panel">
         <div class="card">
           <h2>Painel Ao Vivo (Telão / Parque)</h2>
-          <p class="muted">Próxima etapa: exibição em tempo real das chamadas, armadas lançadas e forças classificadas.</p>
+          <p class="muted">Próxima etapa: exibição em tempo real das chamadas, armadas lançadas e classificados para a final por força.</p>
         </div>
       </section>
 
@@ -433,6 +460,6 @@
     <option value="Taça Cidade"></option>
   </datalist>
 
-  <script src="{{ url_for('static', filename='js/app.js') }}?v=4"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}?v=5"></script>
 </body>
 </html>

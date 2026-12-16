@@ -30,12 +30,59 @@ def _rows_to_list(rows):
     return [_row_to_dict(r) for r in rows]
 
 
-def _garantir_coluna_cancha(conn):
-    try:
-        conn.execute("ALTER TABLE rodeios ADD COLUMN cancha TEXT DEFAULT ''")
-        conn.commit()
-    except Exception:
-        conn.rollback()
+def _garantir_colunas_extras(conn):
+    comandos = [
+        "ALTER TABLE rodeios ADD COLUMN cancha TEXT DEFAULT ''",
+        "ALTER TABLE inscricoes ADD COLUMN forca TEXT DEFAULT 'A'",
+        "ALTER TABLE regras_forca ADD COLUMN armadas_exigidas INTEGER DEFAULT 0",
+    ]
+    for sql in comandos:
+        try:
+            conn.execute(sql)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+
+
+def _garantir_forcas_padrao(conn, modalidade_uuid, armadas_class, voltas_mata):
+    existentes = conn.execute(
+        'SELECT COUNT(*) AS total FROM regras_forca WHERE modalidade_uuid = ?',
+        (modalidade_uuid,)
+    ).fetchone()
+    total = _row_to_dict(existentes)['total'] if existentes else 0
+    if total > 0:
+        return
+
+    ts = now_iso()
+    padroes = [
+        ('Força A', 1, armadas_class, armadas_class, max(1, voltas_mata or 1), 'Acertar a volta de mata classifica para a final'),
+        ('Força B', 2, max(1, armadas_class - 1), armadas_class, max(1, voltas_mata or 1), 'Acertar a volta de mata classifica para a final'),
+        ('Força C', 3, max(1, armadas_class - 2), armadas_class, max(1, voltas_mata or 1), 'Acertar a volta de mata classifica para a final'),
+        ('Força D', 4, max(1, armadas_class - 3), armadas_class, max(1, voltas_mata or 1), 'Acertar a volta de mata classifica para a final'),
+    ]
+    for nome_forca, ordem, exigidas, max_arm, voltas, desc in padroes:
+        conn.execute(
+            '''
+            INSERT INTO regras_forca (
+                uuid, modalidade_uuid, nome_forca, ordem_forca,
+                armadas_min, armadas_max, armadas_exigidas, voltas_mata_mata,
+                premiacao_descricao, updated_at, synced
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+            ''',
+            (
+                new_uuid(),
+                modalidade_uuid,
+                nome_forca,
+                ordem,
+                exigidas,
+                max_arm,
+                exigidas,
+                voltas,
+                desc,
+                ts,
+            )
+        )
 
 
 def garantir_init_db(forcar=False):
@@ -47,7 +94,7 @@ def garantir_init_db(forcar=False):
     pg = is_postgres()
     bool_true = 'TRUE' if pg else '1'
     try:
-        _garantir_coluna_cancha(conn)
+        _garantir_colunas_extras(conn)
 
         admin_email = (os.environ.get('ADMIN_EMAIL') or 'admin@armadapro.com.br').strip().lower()
         admin_senha = os.environ.get('ADMIN_PASSWORD') or 'Armada@2026'
@@ -87,17 +134,6 @@ def login_obrigatorio(fn):
     def wrapper(*args, **kwargs):
         if not session.get('usuario_id'):
             return jsonify({'erro': 'Autenticação necessária'}), 401
-        return fn(*args, **kwargs)
-    return wrapper
-
-
-def admin_obrigatorio(fn):
-    @wraps(fn)
-    def wrapper(*args, **kwargs):
-        if not session.get('usuario_id'):
-            return jsonify({'erro': 'Autenticação necessária'}), 401
-        if session.get('usuario_perfil') != 'admin':
-            return jsonify({'erro': 'Acesso restrito ao administrador'}), 403
         return fn(*args, **kwargs)
     return wrapper
 
@@ -186,7 +222,7 @@ def api_rodeios():
         if not nome:
             return jsonify({'erro': 'Nome do rodeio é obrigatório'}), 400
 
-        _garantir_coluna_cancha(conn)
+        _garantir_colunas_extras(conn)
 
         uid = new_uuid()
         ts = now_iso()
@@ -267,18 +303,30 @@ def api_modalidades(rodeio_uuid):
         if not rodeio:
             return jsonify({'erro': 'Rodeio não encontrado'}), 404
 
+        _garantir_colunas_extras(conn)
+
         if request.method == 'GET':
             mods = _rows_to_list(
                 conn.execute('SELECT * FROM modalidades WHERE rodeio_uuid = ? ORDER BY id ASC', (rodeio_uuid,)).fetchall()
             )
             for m in mods:
+                _garantir_forcas_padrao(
+                    conn,
+                    m['uuid'],
+                    int(m.get('armadas_classificatoria') or 5),
+                    int(m.get('voltas_mata_mata') or 1),
+                )
                 forcas = _rows_to_list(
                     conn.execute(
                         'SELECT * FROM regras_forca WHERE modalidade_uuid = ? ORDER BY ordem_forca ASC, id ASC',
                         (m['uuid'],)
                     ).fetchall()
                 )
+                for f in forcas:
+                    if not f.get('armadas_exigidas'):
+                        f['armadas_exigidas'] = f.get('armadas_min') or m.get('armadas_classificatoria') or 1
                 m['regras_forca'] = forcas
+            conn.commit()
             return jsonify({'modalidades': mods}), 200
 
         data = request.get_json(silent=True) or {}
@@ -290,9 +338,9 @@ def api_modalidades(rodeio_uuid):
         ts = now_iso()
         integrantes = max(1, int(data.get('integrantes_por_equipe') or 2))
         valor = float(data.get('valor_inscricao') or 0)
-        armadas_class = max(1, int(data.get('armadas_classificatoria') or 4))
-        voltas_mata = max(0, int(data.get('voltas_mata_mata') or 2))
-        desempate = (data.get('criterio_desempate') or 'armadas_seguidas').strip()
+        armadas_class = max(1, int(data.get('armadas_classificatoria') or 5))
+        voltas_mata = max(1, int(data.get('voltas_mata_mata') or 1))
+        desempate = (data.get('criterio_desempate') or 'volta_mata_classificatoria').strip()
 
         conn.execute(
             '''
@@ -305,30 +353,39 @@ def api_modalidades(rodeio_uuid):
             (uid, rodeio_uuid, nome, integrantes, valor, armadas_class, voltas_mata, desempate, ts)
         )
 
-        for idx, f in enumerate(data.get('regras_forca') or [], start=1):
-            nome_forca = (f.get('nome_forca') or '').strip()
-            if not nome_forca:
-                continue
-            conn.execute(
-                '''
-                INSERT INTO regras_forca (
-                    uuid, modalidade_uuid, nome_forca, ordem_forca,
-                    armadas_min, armadas_max, voltas_mata_mata, premiacao_descricao, updated_at, synced
+        forcas_enviadas = data.get('regras_forca') or []
+        if forcas_enviadas:
+            for idx, f in enumerate(forcas_enviadas, start=1):
+                nome_forca = (f.get('nome_forca') or '').strip()
+                if not nome_forca:
+                    continue
+                exigidas = max(1, int(f.get('armadas_exigidas') or f.get('armadas_min') or armadas_class))
+                max_arm = max(exigidas, int(f.get('armadas_max') or armadas_class))
+                voltas_f = max(1, int(f.get('voltas_mata_mata') or voltas_mata))
+                conn.execute(
+                    '''
+                    INSERT INTO regras_forca (
+                        uuid, modalidade_uuid, nome_forca, ordem_forca,
+                        armadas_min, armadas_max, armadas_exigidas, voltas_mata_mata,
+                        premiacao_descricao, updated_at, synced
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+                    ''',
+                    (
+                        new_uuid(),
+                        uid,
+                        nome_forca,
+                        int(f.get('ordem_forca') or idx),
+                        exigidas,
+                        max_arm,
+                        exigidas,
+                        voltas_f,
+                        (f.get('premiacao_descricao') or 'Acertar a volta de mata classifica para a final').strip(),
+                        ts,
+                    )
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
-                ''',
-                (
-                    new_uuid(),
-                    uid,
-                    nome_forca,
-                    int(f.get('ordem_forca') or idx),
-                    int(f.get('armadas_min') or 0),
-                    int(f.get('armadas_max') or armadas_class),
-                    int(f['voltas_mata_mata']) if f.get('voltas_mata_mata') is not None else voltas_mata,
-                    (f.get('premiacao_descricao') or '').strip(),
-                    ts,
-                )
-            )
+        else:
+            _garantir_forcas_padrao(conn, uid, armadas_class, voltas_mata)
 
         conn.commit()
         criada = _row_to_dict(conn.execute('SELECT * FROM modalidades WHERE uuid = ?', (uid,)).fetchone())
@@ -351,6 +408,8 @@ def api_adicionar_forca(modalidade_uuid):
         if not mod:
             return jsonify({'erro': 'Modalidade não encontrada'}), 404
 
+        _garantir_colunas_extras(conn)
+
         data = request.get_json(silent=True) or {}
         nome_forca = (data.get('nome_forca') or '').strip()
         if not nome_forca:
@@ -358,37 +417,94 @@ def api_adicionar_forca(modalidade_uuid):
 
         uid = new_uuid()
         ts = now_iso()
-        armadas_min = int(data.get('armadas_min') if data.get('armadas_min') is not None else 1)
-        armadas_max = int(data.get('armadas_max') if data.get('armadas_max') is not None else mod['armadas_classificatoria'])
-        voltas_mata = (
-            int(data['voltas_mata_mata'])
-            if data.get('voltas_mata_mata') not in (None, '')
-            else mod['voltas_mata_mata']
+        exigidas = max(
+            1,
+            int(data.get('armadas_exigidas') if data.get('armadas_exigidas') not in (None, '')
+                else (data.get('armadas_min') if data.get('armadas_min') not in (None, '')
+                      else mod['armadas_classificatoria']))
+        )
+        max_arm = max(
+            exigidas,
+            int(data.get('armadas_max') if data.get('armadas_max') not in (None, '')
+                else mod['armadas_classificatoria'])
+        )
+        voltas_mata = max(
+            1,
+            int(data.get('voltas_mata_mata') if data.get('voltas_mata_mata') not in (None, '')
+                else (mod['voltas_mata_mata'] or 1))
         )
 
         conn.execute(
             '''
             INSERT INTO regras_forca (
                 uuid, modalidade_uuid, nome_forca, ordem_forca,
-                armadas_min, armadas_max, voltas_mata_mata, premiacao_descricao, updated_at, synced
+                armadas_min, armadas_max, armadas_exigidas, voltas_mata_mata,
+                premiacao_descricao, updated_at, synced
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
             ''',
             (
                 uid,
                 modalidade_uuid,
                 nome_forca,
                 int(data.get('ordem_forca') or 1),
-                armadas_min,
-                armadas_max,
+                exigidas,
+                max_arm,
+                exigidas,
                 voltas_mata,
-                (data.get('premiacao_descricao') or '').strip(),
+                (data.get('premiacao_descricao') or 'Acertar a volta de mata classifica para a final').strip(),
                 ts,
             )
         )
         conn.commit()
         forca = _row_to_dict(conn.execute('SELECT * FROM regras_forca WHERE uuid = ?', (uid,)).fetchone())
         return jsonify({'ok': True, 'forca': forca}), 201
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({'erro': str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route('/api/forcas/<forca_uuid>', methods=['PATCH'])
+def api_atualizar_forca(forca_uuid):
+    conn = get_db()
+    try:
+        forca = _row_to_dict(conn.execute('SELECT * FROM regras_forca WHERE uuid = ?', (forca_uuid,)).fetchone())
+        if not forca:
+            return jsonify({'erro': 'Força não encontrada'}), 404
+
+        _garantir_colunas_extras(conn)
+        data = request.get_json(silent=True) or {}
+
+        exigidas = max(
+            1,
+            int(data.get('armadas_exigidas') if data.get('armadas_exigidas') not in (None, '')
+                else (forca.get('armadas_exigidas') or forca.get('armadas_min') or 1))
+        )
+        max_arm = max(
+            exigidas,
+            int(data.get('armadas_max') if data.get('armadas_max') not in (None, '')
+                else (forca.get('armadas_max') or exigidas))
+        )
+        voltas_mata = max(
+            1,
+            int(data.get('voltas_mata_mata') if data.get('voltas_mata_mata') not in (None, '')
+                else (forca.get('voltas_mata_mata') or 1))
+        )
+
+        conn.execute(
+            '''
+            UPDATE regras_forca
+            SET armadas_min = ?, armadas_max = ?, armadas_exigidas = ?,
+                voltas_mata_mata = ?, updated_at = ?, synced = 0
+            WHERE uuid = ?
+            ''',
+            (exigidas, max_arm, exigidas, voltas_mata, now_iso(), forca_uuid)
+        )
+        conn.commit()
+        atualizada = _row_to_dict(conn.execute('SELECT * FROM regras_forca WHERE uuid = ?', (forca_uuid,)).fetchone())
+        return jsonify({'ok': True, 'forca': atualizada}), 200
     except Exception as exc:
         conn.rollback()
         return jsonify({'erro': str(exc)}), 500
@@ -404,34 +520,31 @@ def api_inscricoes(rodeio_uuid):
         if not rodeio:
             return jsonify({'erro': 'Rodeio não encontrado'}), 404
 
+        _garantir_colunas_extras(conn)
+
         if request.method == 'GET':
             modalidade_uuid = (request.args.get('modalidade_uuid') or '').strip()
+            forca_filtro = (request.args.get('forca') or '').strip().upper()
+            sql = '''
+                SELECT i.*, m.nome AS modalidade_nome, m.valor_inscricao
+                FROM inscricoes i
+                JOIN modalidades m ON m.uuid = i.modalidade_uuid
+                WHERE i.rodeio_uuid = ?
+            '''
+            params = [rodeio_uuid]
             if modalidade_uuid:
-                rows = conn.execute(
-                    '''
-                    SELECT i.*, m.nome AS modalidade_nome, m.valor_inscricao
-                    FROM inscricoes i
-                    JOIN modalidades m ON m.uuid = i.modalidade_uuid
-                    WHERE i.rodeio_uuid = ? AND i.modalidade_uuid = ?
-                    ORDER BY i.numero_ordem ASC, i.id ASC
-                    ''',
-                    (rodeio_uuid, modalidade_uuid)
-                ).fetchall()
-            else:
-                rows = conn.execute(
-                    '''
-                    SELECT i.*, m.nome AS modalidade_nome, m.valor_inscricao
-                    FROM inscricoes i
-                    JOIN modalidades m ON m.uuid = i.modalidade_uuid
-                    WHERE i.rodeio_uuid = ?
-                    ORDER BY m.id ASC, i.numero_ordem ASC, i.id ASC
-                    ''',
-                    (rodeio_uuid,)
-                ).fetchall()
+                sql += ' AND i.modalidade_uuid = ?'
+                params.append(modalidade_uuid)
+            if forca_filtro in ('A', 'B', 'C', 'D'):
+                sql += ' AND UPPER(COALESCE(i.forca, ?)) = ?'
+                params.extend([forca_filtro, forca_filtro])
+            sql += ' ORDER BY m.id ASC, i.numero_ordem ASC, i.id ASC'
 
+            rows = conn.execute(sql, tuple(params)).fetchall()
             lista = []
             for r in rows:
                 item = _row_to_dict(r)
+                item['forca'] = (item.get('forca') or 'A').upper()
                 try:
                     item['integrantes'] = json.loads(item.get('integrantes_json') or '[]')
                 except Exception:
@@ -443,6 +556,10 @@ def api_inscricoes(rodeio_uuid):
         modalidade_uuid = (data.get('modalidade_uuid') or '').strip()
         if not modalidade_uuid:
             return jsonify({'erro': 'Selecione a modalidade'}), 400
+
+        forca = (data.get('forca') or 'A').strip().upper()
+        if forca not in ('A', 'B', 'C', 'D'):
+            return jsonify({'erro': 'Selecione uma força válida (A, B, C ou D)'}), 400
 
         mod = _row_to_dict(
             conn.execute(
@@ -507,16 +624,17 @@ def api_inscricoes(rodeio_uuid):
         conn.execute(
             '''
             INSERT INTO inscricoes (
-                uuid, rodeio_uuid, modalidade_uuid, numero_ordem, nome_equipe,
+                uuid, rodeio_uuid, modalidade_uuid, forca, numero_ordem, nome_equipe,
                 integrantes_json, valor_pago, status_pagamento, forma_pagamento,
                 status_competicao, updated_at, synced
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'inscrito', ?, 0)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'inscrito', ?, 0)
             ''',
             (
                 insc_uid,
                 rodeio_uuid,
                 modalidade_uuid,
+                forca,
                 proxima_ordem,
                 nome_equipe,
                 json.dumps(integrantes, ensure_ascii=False),
@@ -540,6 +658,7 @@ def api_inscricoes(rodeio_uuid):
 
         conn.commit()
         criada = _row_to_dict(conn.execute('SELECT * FROM inscricoes WHERE uuid = ?', (insc_uid,)).fetchone())
+        criada['forca'] = forca
         criada['integrantes'] = integrantes
         return jsonify({'ok': True, 'inscricao': criada}), 201
     except Exception as exc:
