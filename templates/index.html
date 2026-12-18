@@ -97,7 +97,7 @@
         <div class="grid-2">
           <div class="card" id="cardNovoRodeio">
             <h2>Novo Rodeio</h2>
-            <p class="muted">Cadastre o evento para liberar forças (A–D), inscrições e planilhas da cancha.</p>
+            <p class="muted">Cadastre o evento para liberar forças (A–D), inscrições, link público e planilhas da cancha.</p>
 
             <form id="formNovoRodeio" class="form-grid mt-12">
               <label class="full">
@@ -155,6 +155,16 @@
               </label>
 
               <label>
+                Chave PIX do Rodeio (Teste / Oficial)
+                <input type="text" name="chave_pix" placeholder="000.000.000-00 (PIX FAKE DE TESTE)" />
+              </label>
+
+              <label>
+                Valor Padrão Vida Online (R$)
+                <input type="number" step="0.01" min="0" name="valor_vida_online" value="25.00" />
+              </label>
+
+              <label class="full">
                 Regulamento / Critério Base
                 <select name="observacoes_regulamento">
                   <option value="Padrão MTG-RS" selected>Padrão MTG-RS</option>
@@ -191,7 +201,11 @@
                 <h2 id="tituloRodeioDetalhe">Detalhes e Modalidades do Rodeio</h2>
                 <p class="muted" id="subtituloModalidades"></p>
               </div>
-              <div class="forcas-list" id="resumoRodeioChips"></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <button type="button" id="btnCopiarLinkPublico" class="btn btn-secondary btn-sm">Copiar Link Público</button>
+                <button type="button" id="btnExportarCsv" class="btn btn-secondary btn-sm">Exportar CSV</button>
+                <div class="forcas-list" id="resumoRodeioChips"></div>
+              </div>
             </div>
 
             <div class="mt-12">
@@ -267,6 +281,17 @@
             </form>
 
             <div id="listaModalidades" class="stack mt-20"></div>
+          </div>
+
+          <!-- FILA DE APROVAÇÃO DE INSCRIÇÕES ONLINE (PIX / COMPROVANTE) -->
+          <div class="card mt-20" id="cardFilaAprovacao">
+            <div class="section-head-flex">
+              <div>
+                <h2>Fila de Aprovação — Inscrições Online (PIX)</h2>
+                <p class="muted" id="resumoAprovacoesPendentes">0 inscrições aguardando conferência de comprovante</p>
+              </div>
+            </div>
+            <div id="listaAprovacoesPendentes" class="stack mt-12"></div>
           </div>
         </div>
       </section>
@@ -550,6 +575,6 @@
     <option value="Taça Cidade"></option>
   </datalist>
 
-  <script src="{{ url_for('static', filename='js/app.js') }}?v=7"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}?v=8"></script>
 </body>
 </html>

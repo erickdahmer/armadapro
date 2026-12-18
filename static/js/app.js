@@ -192,6 +192,7 @@ async function carregarRodeios() {
     await carregarPainelAoVivo(state.rodeioSelecionado.uuid);
   } else {
     renderModalidades([]);
+    renderFilaAprovacao([]);
     atualizarSelectsModalidadeInscricao([]);
     renderInscricoes([]);
     renderPlanilhas({ planilhas: [], total_inscricoes: 0, total_planilhas: 0, tamanho_planilha: 20 });
@@ -537,6 +538,72 @@ async function carregarInscricoes(rodeioUuid) {
   const data = await api(`/api/rodeios/${rodeioUuid}/inscricoes${query}`);
   state.inscricoes = data.inscricoes || [];
   renderInscricoes(state.inscricoes);
+
+  // Fila de aprovação usa todas as inscrições do rodeio para não esconder pendentes por filtro
+  const todasData = await api(`/api/rodeios/${rodeioUuid}/inscricoes`);
+  const pendentes = (todasData.inscricoes || []).filter(
+    (i) => i.status_aprovacao === 'aguardando_aprovacao'
+  );
+  renderFilaAprovacao(pendentes);
+}
+
+function renderFilaAprovacao(pendentes) {
+  const box = el('listaAprovacoesPendentes');
+  const resumo = el('resumoAprovacoesPendentes');
+  if (!box) return;
+
+  if (resumo) {
+    resumo.textContent = `${pendentes.length} inscrição(ões) aguardando conferência de comprovante`;
+  }
+
+  if (!state.rodeioSelecionado) {
+    box.innerHTML = '';
+    return;
+  }
+
+  if (!pendentes.length) {
+    box.innerHTML = '<p class="muted">Nenhuma inscrição online pendente de aprovação no momento.</p>';
+    return;
+  }
+
+  box.innerHTML = '';
+  pendentes.forEach((insc) => {
+    const div = document.createElement('div');
+    div.className = 'item-box';
+    div.style.flexWrap = 'wrap';
+    div.style.gap = '12px';
+
+    const compLink = insc.comprovante_url
+      ? `<a href="${insc.comprovante_url}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">Ver Comprovante</a>`
+      : '<span class="muted">Sem comprovante anexado</span>';
+
+    div.innerHTML = `
+      <div>
+        <div class="item-title">${insc.nome_equipe} • Força ${insc.forca || 'A'}</div>
+        <div class="item-meta">
+          ${insc.modalidade_nome} • Valor: <strong>R$ ${Number(insc.valor_pago || 0).toFixed(2)}</strong> • Origem: Link Público
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        ${compLink}
+        <button type="button" class="btn btn-ok btn-sm btn-aprovar-insc">Aprovar e Enviar p/ Mangueira</button>
+      </div>
+    `;
+
+    div.querySelector('.btn-aprovar-insc')?.addEventListener('click', async () => {
+      try {
+        await api(`/api/inscricoes/${insc.uuid}/aprovar`, { method: 'PATCH' });
+        await carregarInscricoes(state.rodeioSelecionado.uuid);
+        await carregarPlanilhas(state.rodeioSelecionado.uuid);
+        await carregarPainelAoVivo(state.rodeioSelecionado.uuid);
+        await carregarSyncStatus();
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+
+    box.appendChild(div);
+  });
 }
 
 function renderInscricoes(inscricoes) {
@@ -580,6 +647,10 @@ function renderInscricoes(inscricoes) {
       ? '<span class="forca-chip">ISENTO</span>'
       : `<span class="forca-chip" style="border-color:var(--warn);color:var(--warn);">PENDENTE • R$ ${Number(insc.valor_inscricao || 0).toFixed(2)}</span>`;
 
+    const badgeAprov = insc.status_aprovacao === 'aguardando_aprovacao'
+      ? '<span class="forca-chip" style="border-color:var(--warn);color:var(--warn);">Aguardando Aprovação</span>'
+      : '';
+
     div.innerHTML = `
       <div>
         <div class="item-title">#${insc.numero_ordem} — ${insc.nome_equipe}</div>
@@ -588,6 +659,7 @@ function renderInscricoes(inscricoes) {
           <span class="forca-chip">Planilha ${String(numeroPlanilha).padStart(2, '0')}</span>
           <span class="forca-chip">Força ${forcaLetra}</span>
           <span class="forca-chip">${insc.status_label || 'Na Classificatória'}</span>
+          ${badgeAprov}
           ${badgePgto}
         </div>
       </div>
@@ -890,7 +962,6 @@ function renderPainelAoVivo(data) {
           </div>
         `
         )
-        .join('')
     : '<p class="muted">Nenhum classificado para a final ainda.</p>';
 
   const porForca = data.por_forca || {};
@@ -938,14 +1009,20 @@ function configurarForms() {
     e.preventDefault();
     const formEl = e.currentTarget;
     const fd = new FormData(formEl);
+    const payload = Object.fromEntries(fd.entries());
+    payload.valor_vida_online = Number(payload.valor_vida_online || 25);
+
     try {
       const res = await api('/api/rodeios', {
         method: 'POST',
-        body: JSON.stringify(Object.fromEntries(fd.entries())),
+        body: JSON.stringify(payload),
       });
       formEl.reset();
       if (formEl.querySelector('input[name="uf"]')) {
         formEl.querySelector('input[name="uf"]').value = 'RS';
+      }
+      if (formEl.querySelector('input[name="valor_vida_online"]')) {
+        formEl.querySelector('input[name="valor_vida_online"]').value = '25.00';
       }
       state.rodeioSelecionado = res.rodeio;
       await carregarRodeios();
@@ -954,6 +1031,22 @@ function configurarForms() {
     } catch (err) {
       alert(err.message);
     }
+  });
+
+  el('btnCopiarLinkPublico')?.addEventListener('click', async () => {
+    if (!state.rodeioSelecionado) return;
+    try {
+      const data = await api(`/api/rodeios/${state.rodeioSelecionado.uuid}/link-publico`);
+      await navigator.clipboard.writeText(data.url);
+      alert(`Link público copiado:\n${data.url}\n\nChave PIX: ${data.chave_pix}`);
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  el('btnExportarCsv')?.addEventListener('click', () => {
+    if (!state.rodeioSelecionado) return;
+    window.location.href = `/api/rodeios/${state.rodeioSelecionado.uuid}/relatorio-csv`;
   });
 
   el('formNovaModalidade')?.addEventListener('submit', async (e) => {

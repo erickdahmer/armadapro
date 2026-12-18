@@ -1,9 +1,12 @@
 import os
+import re
 import json
 import math
+from datetime import datetime, timezone
 from functools import wraps
-from flask import Flask, jsonify, request, render_template, session
+from flask import Flask, jsonify, request, render_template, session, Response
 from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.utils import secure_filename
 
 from database import (
     get_db,
@@ -15,6 +18,11 @@ from database import (
 
 app = Flask(__name__)
 app.secret_key = os.environ.get('SECRET_KEY', 'armadapro-dev-secret-change-in-prod')
+
+UPLOAD_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static', 'uploads')
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
+app.config['MAX_CONTENT_LENGTH'] = 8 * 1024 * 1024
 
 _db_inicializado = False
 
@@ -35,7 +43,16 @@ def _garantir_colunas_extras(conn):
     comandos = [
         "ALTER TABLE rodeios ADD COLUMN cancha TEXT DEFAULT ''",
         "ALTER TABLE rodeios ADD COLUMN tamanho_planilha INTEGER DEFAULT 20",
+        "ALTER TABLE rodeios ADD COLUMN slug TEXT DEFAULT ''",
+        "ALTER TABLE rodeios ADD COLUMN chave_pix TEXT DEFAULT '000.000.000-00 (PIX FAKE DE TESTE)'",
+        "ALTER TABLE rodeios ADD COLUMN valor_vida_online REAL DEFAULT 25.0",
+        "ALTER TABLE rodeios ADD COLUMN licenca_expira_em TEXT DEFAULT ''",
+        "ALTER TABLE usuarios ADD COLUMN rodeio_uuid TEXT DEFAULT ''",
+        "ALTER TABLE usuarios ADD COLUMN expira_em TEXT DEFAULT ''",
         "ALTER TABLE inscricoes ADD COLUMN forca TEXT DEFAULT 'A'",
+        "ALTER TABLE inscricoes ADD COLUMN origem TEXT DEFAULT 'comissao'",
+        "ALTER TABLE inscricoes ADD COLUMN status_aprovacao TEXT DEFAULT 'aprovado'",
+        "ALTER TABLE inscricoes ADD COLUMN comprovante_url TEXT DEFAULT ''",
         "ALTER TABLE regras_forca ADD COLUMN armadas_exigidas INTEGER DEFAULT 0",
         """
         CREATE TABLE IF NOT EXISTS julgamento_armadas (
@@ -928,6 +945,258 @@ def api_sync_status():
             'total_pendentes': sum(pendentes.values()),
             'ultimo_sync': ultimo_log,
         }), 200
+    finally:
+        conn.close()
+
+
+def _gerar_slug(texto):
+    s = (texto or '').lower().strip()
+    s = re.sub(r'[^a-z0-9]+', '-', s)
+    return s.strip('-') or f"rodeio-{new_uuid()[:6]}"
+
+
+def _garantir_slug_rodeio(conn, rodeio):
+    if rodeio.get('slug'):
+        return rodeio['slug']
+    slug = f"{_gerar_slug(rodeio['nome'])}-{rodeio['uuid'][:6]}"
+    conn.execute(
+        'UPDATE rodeios SET slug = ?, updated_at = ? WHERE uuid = ?',
+        (slug, now_iso(), rodeio['uuid'])
+    )
+    conn.commit()
+    return slug
+
+
+@app.route('/inscricao/<slug>', methods=['GET'])
+def pagina_inscricao_publica(slug):
+    conn = get_db()
+    try:
+        _garantir_colunas_extras(conn)
+        rodeio = _row_to_dict(
+            conn.execute('SELECT * FROM rodeios WHERE slug = ?', (slug,)).fetchone()
+        )
+        if not rodeio:
+            return "Rodeio não encontrado ou link inválido.", 404
+        modalidades = _rows_to_list(
+            conn.execute(
+                'SELECT * FROM modalidades WHERE rodeio_uuid = ? ORDER BY id ASC',
+                (rodeio['uuid'],)
+            ).fetchall()
+        )
+        return render_template('inscricao_publica.html', rodeio=rodeio, modalidades=modalidades)
+    finally:
+        conn.close()
+
+
+@app.route('/api/publico/inscricao/<slug>', methods=['POST'])
+def api_publico_inscricao(slug):
+    conn = get_db()
+    try:
+        _garantir_colunas_extras(conn)
+        rodeio = _row_to_dict(
+            conn.execute('SELECT * FROM rodeios WHERE slug = ?', (slug,)).fetchone()
+        )
+        if not rodeio:
+            return jsonify({'erro': 'Rodeio não encontrado'}), 404
+
+        nome = (request.form.get('nome') or '').strip()
+        sobrenome = (request.form.get('sobrenome') or '').strip()
+        piquete = (request.form.get('piquete') or '').strip()
+        forca = (request.form.get('forca') or 'A').strip().upper()
+        vidas = max(1, min(20, int(request.form.get('vidas') or 1)))
+        modalidade_uuid = (request.form.get('modalidade_uuid') or '').strip()
+
+        if not nome or not sobrenome:
+            return jsonify({'erro': 'Informe nome e sobrenome'}), 400
+        if forca not in ('A', 'B', 'C', 'D'):
+            forca = 'A'
+
+        if not modalidade_uuid:
+            mod = _row_to_dict(
+                conn.execute(
+                    'SELECT * FROM modalidades WHERE rodeio_uuid = ? ORDER BY id ASC LIMIT 1',
+                    (rodeio['uuid'],)
+                ).fetchone()
+            )
+        else:
+            mod = _row_to_dict(
+                conn.execute(
+                    'SELECT * FROM modalidades WHERE uuid = ? AND rodeio_uuid = ?',
+                    (modalidade_uuid, rodeio['uuid'])
+                ).fetchone()
+            )
+        if not mod:
+            return jsonify({'erro': 'Nenhuma modalidade configurada para este rodeio'}), 400
+
+        comprovante_url = ''
+        arquivo = request.files.get('comprovante')
+        if arquivo and arquivo.filename:
+            nome_seguro = secure_filename(f"{new_uuid()[:8]}_{arquivo.filename}")
+            caminho = os.path.join(app.config['UPLOAD_FOLDER'], nome_seguro)
+            arquivo.save(caminho)
+            comprovante_url = f"/static/uploads/{nome_seguro}"
+
+        nome_completo = f"{nome} {sobrenome}".strip()
+        valor_unit = float(mod.get('valor_inscricao') or rodeio.get('valor_vida_online') or 25.0)
+        valor_total = round(valor_unit * vidas, 2)
+        ts = now_iso()
+
+        max_row = _row_to_dict(
+            conn.execute(
+                'SELECT COALESCE(MAX(numero_ordem), 0) AS max_ordem FROM inscricoes WHERE modalidade_uuid = ?',
+                (mod['uuid'],)
+            ).fetchone()
+        )
+        proxima_ordem = int(max_row['max_ordem'] or 0) + 1
+
+        criadas = []
+        for i in range(vidas):
+            insc_uid = new_uuid()
+            comp_uid = new_uuid()
+            conn.execute(
+                '''
+                INSERT INTO competidores (uuid, nome, cidade, ctg_piquete, telefone, updated_at, synced)
+                VALUES (?, ?, ?, ?, ?, ?, 0)
+                ''',
+                (comp_uid, nome_completo, rodeio.get('cidade') or '', piquete, '', ts)
+            )
+            integrantes = [{
+                'competidor_uuid': comp_uid,
+                'nome': nome_completo,
+                'ctg_piquete': piquete,
+                'cidade': rodeio.get('cidade') or '',
+                'telefone': '',
+            }]
+            titulo_vida = f"{nome_completo} (Vida {i + 1}/{vidas})" if vidas > 1 else nome_completo
+            conn.execute(
+                '''
+                INSERT INTO inscricoes (
+                    uuid, rodeio_uuid, modalidade_uuid, forca, numero_ordem, nome_equipe,
+                    integrantes_json, valor_pago, status_pagamento, forma_pagamento,
+                    status_competicao, origem, status_aprovacao, comprovante_url, updated_at, synced
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pendente', 'PIX', 'inscrito', 'link_publico', 'aguardando_aprovacao', ?, ?, 0)
+                ''',
+                (
+                    insc_uid,
+                    rodeio['uuid'],
+                    mod['uuid'],
+                    forca,
+                    proxima_ordem + i,
+                    titulo_vida,
+                    json.dumps(integrantes, ensure_ascii=False),
+                    valor_unit,
+                    comprovante_url,
+                    ts,
+                )
+            )
+            criadas.append(insc_uid)
+
+        conn.commit()
+        return jsonify({
+            'ok': True,
+            'mensagem': f'{vidas} vida(s) enviada(s) para aprovação da comissão!',
+            'valor_total': valor_total,
+            'inscricoes': criadas,
+        }), 201
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({'erro': str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route('/api/rodeios/<rodeio_uuid>/link-publico', methods=['GET'])
+def api_link_publico(rodeio_uuid):
+    conn = get_db()
+    try:
+        _garantir_colunas_extras(conn)
+        rodeio = _row_to_dict(
+            conn.execute('SELECT * FROM rodeios WHERE uuid = ?', (rodeio_uuid,)).fetchone()
+        )
+        if not rodeio:
+            return jsonify({'erro': 'Rodeio não encontrado'}), 404
+        slug = _garantir_slug_rodeio(conn, rodeio)
+        base = request.host_url.rstrip('/')
+        return jsonify({
+            'slug': slug,
+            'url': f"{base}/inscricao/{slug}",
+            'chave_pix': rodeio.get('chave_pix') or '000.000.000-00 (PIX FAKE DE TESTE)',
+        }), 200
+    finally:
+        conn.close()
+
+
+@app.route('/api/inscricoes/<inscricao_uuid>/aprovar', methods=['PATCH'])
+def api_aprovar_inscricao(inscricao_uuid):
+    conn = get_db()
+    try:
+        _garantir_colunas_extras(conn)
+        insc = _row_to_dict(
+            conn.execute('SELECT * FROM inscricoes WHERE uuid = ?', (inscricao_uuid,)).fetchone()
+        )
+        if not insc:
+            return jsonify({'erro': 'Inscrição não encontrada'}), 404
+
+        ts = now_iso()
+        conn.execute(
+            '''
+            UPDATE inscricoes
+            SET status_pagamento = 'pago', status_aprovacao = 'aprovado', updated_at = ?, synced = 0
+            WHERE uuid = ?
+            ''',
+            (ts, inscricao_uuid)
+        )
+        existe = conn.execute(
+            'SELECT id FROM mangueira_chamadas WHERE inscricao_uuid = ?',
+            (inscricao_uuid,)
+        ).fetchone()
+        if not existe:
+            conn.execute(
+                '''
+                INSERT INTO mangueira_chamadas (
+                    uuid, rodeio_uuid, modalidade_uuid, inscricao_uuid,
+                    fase, volta_numero, ordem_chamada, status_mangueira, updated_at, synced
+                )
+                VALUES (?, ?, ?, ?, 'classificatoria', 1, ?, 'aguardando', ?, 0)
+                ''',
+                (new_uuid(), insc['rodeio_uuid'], insc['modalidade_uuid'], inscricao_uuid, insc['numero_ordem'], ts)
+            )
+        conn.commit()
+        return jsonify({'ok': True}), 200
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({'erro': str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route('/api/rodeios/<rodeio_uuid>/relatorio-csv', methods=['GET'])
+def api_relatorio_csv(rodeio_uuid):
+    conn = get_db()
+    try:
+        _garantir_colunas_extras(conn)
+        itens = _montar_inscricoes_enriquecidas(conn, rodeio_uuid)
+        linhas = ['Ordem;Equipe/Lacador;Forca;Modalidade;Pagamento;Valor;Origem;Status Aprovacao;Acertos;Finalista']
+        for i in itens:
+            linhas.append(';'.join([
+                str(i.get('numero_ordem', '')),
+                (i.get('nome_equipe') or '').replace(';', ','),
+                i.get('forca', ''),
+                (i.get('modalidade_nome') or '').replace(';', ','),
+                i.get('status_pagamento', ''),
+                f"{float(i.get('valor_pago') or 0):.2f}",
+                i.get('origem') or 'comissao',
+                i.get('status_aprovacao') or 'aprovado',
+                str(i.get('acertos_classificatoria', 0)),
+                'SIM' if i.get('classificado_final') else 'NAO',
+            ]))
+        csv_data = '\ufeff' + '\n'.join(linhas)
+        return Response(
+            csv_data,
+            mimetype='text/csv; charset=utf-8',
+            headers={'Content-Disposition': f'attachment; filename=relatorio_rodeio_{rodeio_uuid[:8]}.csv'}
+        )
     finally:
         conn.close()
 
