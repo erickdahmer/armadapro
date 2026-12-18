@@ -2,7 +2,6 @@ import os
 import re
 import json
 import math
-from datetime import datetime, timezone
 from functools import wraps
 from flask import Flask, jsonify, request, render_template, session, Response
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -391,6 +390,8 @@ def api_rodeios():
             for r in rows:
                 d = _row_to_dict(r)
                 d['tamanho_planilha'] = int(d.get('tamanho_planilha') or 20)
+                d['valor_vida_online'] = float(d.get('valor_vida_online') if d.get('valor_vida_online') is not None else 25.0)
+                d['chave_pix'] = d.get('chave_pix') or '000.000.000-00 (PIX FAKE DE TESTE)'
                 lista.append(d)
             return jsonify({'rodeios': lista}), 200
 
@@ -410,14 +411,22 @@ def api_rodeios():
         data_fim = (data.get('data_fim') or '').strip()
         obs = (data.get('observacoes_regulamento') or '').strip()
         tamanho_planilha = max(1, min(200, int(data.get('tamanho_planilha') or 20)))
+        chave_pix = (data.get('chave_pix') or '').strip() or '000.000.000-00 (PIX FAKE DE TESTE)'
+        valor_vida_online = float(
+            data.get('valor_vida_online')
+            if data.get('valor_vida_online') not in (None, '')
+            else 25.0
+        )
+        slug = f"{_gerar_slug(nome)}-{uid[:6]}"
 
         conn.execute(
             '''
             INSERT INTO rodeios (
-                uuid, nome, tipo_rodeio, parque, cancha, tamanho_planilha, cidade, uf,
-                data_inicio, data_fim, observacoes_regulamento, status, updated_at, synced
+                uuid, nome, tipo_rodeio, parque, cancha, tamanho_planilha, slug,
+                chave_pix, valor_vida_online, cidade, uf, data_inicio, data_fim,
+                observacoes_regulamento, status, updated_at, synced
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
             ''',
             (
                 uid,
@@ -426,6 +435,9 @@ def api_rodeios():
                 parque,
                 cancha,
                 tamanho_planilha,
+                slug,
+                chave_pix,
+                valor_vida_online,
                 cidade,
                 uf,
                 data_inicio,
@@ -439,6 +451,8 @@ def api_rodeios():
         conn.commit()
         criado = _row_to_dict(conn.execute('SELECT * FROM rodeios WHERE uuid = ?', (uid,)).fetchone())
         criado['tamanho_planilha'] = int(criado.get('tamanho_planilha') or tamanho_planilha)
+        criado['valor_vida_online'] = float(criado.get('valor_vida_online') if criado.get('valor_vida_online') is not None else valor_vida_online)
+        criado['chave_pix'] = criado.get('chave_pix') or chave_pix
         return jsonify({'ok': True, 'rodeio': criado}), 201
     except Exception as exc:
         conn.rollback()
@@ -989,6 +1003,7 @@ def pagina_inscricao_publica(slug):
 
 
 @app.route('/api/publico/inscricao/<slug>', methods=['POST'])
+@app.route('/api/publico/rodeios/<slug>/inscricoes', methods=['POST'])
 def api_publico_inscricao(slug):
     conn = get_db()
     try:
@@ -999,15 +1014,23 @@ def api_publico_inscricao(slug):
         if not rodeio:
             return jsonify({'erro': 'Rodeio não encontrado'}), 404
 
+        nome_equipe_form = (request.form.get('nome_equipe') or '').strip()
         nome = (request.form.get('nome') or '').strip()
         sobrenome = (request.form.get('sobrenome') or '').strip()
-        piquete = (request.form.get('piquete') or '').strip()
+        if not nome and nome_equipe_form:
+            partes = nome_equipe_form.split(' ', 1)
+            nome = partes[0]
+            sobrenome = partes[1] if len(partes) > 1 else ''
+
+        piquete = (request.form.get('piquete') or request.form.get('ctg_piquete') or '').strip()
+        cidade_form = (request.form.get('cidade') or rodeio.get('cidade') or '').strip()
+        telefone_form = (request.form.get('telefone') or '').strip()
         forca = (request.form.get('forca') or 'A').strip().upper()
         vidas = max(1, min(20, int(request.form.get('vidas') or 1)))
         modalidade_uuid = (request.form.get('modalidade_uuid') or '').strip()
 
-        if not nome or not sobrenome:
-            return jsonify({'erro': 'Informe nome e sobrenome'}), 400
+        if not nome:
+            return jsonify({'erro': 'Informe o nome do laçador ou equipe'}), 400
         if forca not in ('A', 'B', 'C', 'D'):
             forca = 'A'
 
@@ -1036,7 +1059,7 @@ def api_publico_inscricao(slug):
             arquivo.save(caminho)
             comprovante_url = f"/static/uploads/{nome_seguro}"
 
-        nome_completo = f"{nome} {sobrenome}".strip()
+        nome_completo = nome_equipe_form or f"{nome} {sobrenome}".strip()
         valor_unit = float(mod.get('valor_inscricao') or rodeio.get('valor_vida_online') or 25.0)
         valor_total = round(valor_unit * vidas, 2)
         ts = now_iso()
@@ -1058,14 +1081,14 @@ def api_publico_inscricao(slug):
                 INSERT INTO competidores (uuid, nome, cidade, ctg_piquete, telefone, updated_at, synced)
                 VALUES (?, ?, ?, ?, ?, ?, 0)
                 ''',
-                (comp_uid, nome_completo, rodeio.get('cidade') or '', piquete, '', ts)
+                (comp_uid, nome_completo, cidade_form, piquete, telefone_form, ts)
             )
             integrantes = [{
                 'competidor_uuid': comp_uid,
                 'nome': nome_completo,
                 'ctg_piquete': piquete,
-                'cidade': rodeio.get('cidade') or '',
-                'telefone': '',
+                'cidade': cidade_form,
+                'telefone': telefone_form,
             }]
             titulo_vida = f"{nome_completo} (Vida {i + 1}/{vidas})" if vidas > 1 else nome_completo
             conn.execute(
@@ -1122,6 +1145,7 @@ def api_link_publico(rodeio_uuid):
             'slug': slug,
             'url': f"{base}/inscricao/{slug}",
             'chave_pix': rodeio.get('chave_pix') or '000.000.000-00 (PIX FAKE DE TESTE)',
+            'valor_vida_online': float(rodeio.get('valor_vida_online') if rodeio.get('valor_vida_online') is not None else 25.0),
         }), 200
     finally:
         conn.close()
