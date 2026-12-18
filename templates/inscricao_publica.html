@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Inscrição Online — {{ rodeio.nome }} | ArmadaPro</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7" />
+  <style>
+    body { padding: 16px; }
+    .pub-wrap { max-width: 560px; margin: 0 auto; }
+    .pub-header { text-align: center; margin-bottom: 18px; }
+    .pix-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      margin-top: 8px;
+    }
+    .pix-key {
+      font-family: monospace;
+      font-size: 0.95rem;
+      word-break: break-all;
+      color: var(--accent, #d99b38);
+      font-weight: 600;
+    }
+    .ok-card {
+      text-align: center;
+      padding: 24px 16px;
+    }
+  </style>
+</head>
+<body>
+  <div class="pub-wrap">
+    <div class="pub-header">
+      <span class="brand-badge">ArmadaPro • Inscrição Online</span>
+      <h1 class="mt-12">{{ rodeio.nome }}</h1>
+      <p class="muted">
+        {{ rodeio.cidade }}{% if rodeio.uf %}/{{ rodeio.uf }}{% endif %}
+        {% if rodeio.parque %} • {{ rodeio.parque }}{% endif %}
+      </p>
+    </div>
+
+    <div class="card" id="cardFormPublico">
+      {% if not modalidades %}
+        <p class="muted">Nenhuma modalidade disponível para inscrição neste rodeio ainda. Avise a secretaria do evento.</p>
+      {% else %}
+        <form id="formInscricaoPublica" class="form-grid" enctype="multipart/form-data">
+          <label class="full">
+            Modalidade *
+            <select id="pubModalidade" name="modalidade_uuid" required>
+              {% for m in modalidades %}
+                <option value="{{ m.uuid }}" data-valor="{{ m.valor_inscricao or 0 }}">
+                  {{ m.nome }} (R$ {{ '%.2f'|format(m.valor_inscricao or 0) }})
+                </option>
+              {% endfor %}
+            </select>
+          </label>
+
+          <label>
+            Força *
+            <select name="forca" required>
+              <option value="A">Força A</option>
+              <option value="B">Força B</option>
+              <option value="C">Força C</option>
+              <option value="D">Força D</option>
+            </select>
+          </label>
+
+          <label>
+            Qtd. de Vidas *
+            <input type="number" id="pubVidas" name="vidas" min="1" max="10" value="1" required />
+          </label>
+
+          <label class="full">
+            Nome Completo do Laçador / Equipe *
+            <input type="text" name="nome_equipe" required placeholder="Ex.: João Silva" />
+          </label>
+
+          <label>
+            CTG / Piquete
+            <input type="text" name="ctg_piquete" placeholder="Ex.: CTG Estância Nova" />
+          </label>
+
+          <label>
+            Cidade
+            <input type="text" name="cidade" placeholder="Ex.: Guaíba" />
+          </label>
+
+          <label class="full">
+            WhatsApp / Telefone *
+            <input type="tel" name="telefone" required placeholder="(51) 99999-9999" />
+          </label>
+
+          <div class="full pix-box">
+            <div class="item-meta">Total estimado: <strong id="pubTotalTexto">R$ {{ '%.2f'|format(rodeio.valor_vida_online or 25) }}</strong></div>
+            <div class="item-meta mt-12">Chave PIX do rodeio:</div>
+            <div class="pix-key" id="pubChavePix">{{ rodeio.chave_pix or '000.000.000-00 (PIX FAKE DE TESTE)' }}</div>
+            <button type="button" id="btnCopiarPix" class="btn btn-secondary btn-sm mt-12">Copiar Chave PIX</button>
+          </div>
+
+          <label class="full">
+            Comprovante PIX (imagem ou PDF) *
+            <input type="file" name="comprovante" accept="image/*,.pdf" required />
+          </label>
+
+          <div class="full mt-12">
+            <button type="submit" id="btnEnviarPublico" class="btn btn-primary login-btn-full">
+              Enviar Inscrição e Comprovante
+            </button>
+          </div>
+        </form>
+      {% endif %}
+    </div>
+
+    <div class="card ok-card hidden" id="cardSucessoPublico">
+      <h2>Inscrição Enviada!</h2>
+      <p class="muted mt-12">
+        Recebemos seus dados e o comprovante PIX. Sua inscrição está
+        <strong>aguardando aprovação</strong> da secretaria do rodeio para entrar na mangueira.
+      </p>
+      <button type="button" class="btn btn-secondary mt-20" onclick="window.location.reload()">
+        Fazer outra inscrição
+      </button>
+    </div>
+  </div>
+
+  <script>
+    const valorVidaPadrao = Number({{ (rodeio.valor_vida_online or 25)|tojson }});
+    const slug = {{ rodeio.slug_publico|tojson }};
+
+    function atualizarTotal() {
+      const selMod = document.getElementById('pubModalidade');
+      const vidasEl = document.getElementById('pubVidas');
+      const totalEl = document.getElementById('pubTotalTexto');
+      if (!selMod || !vidasEl || !totalEl) return;
+      const opt = selMod.options[selMod.selectedIndex];
+      const valorMod = Number(opt?.dataset.valor || 0);
+      const base = valorMod > 0 ? valorMod : valorVidaPadrao;
+      const vidas = Math.max(1, Number(vidasEl.value || 1));
+      totalEl.textContent = `R$ ${(base * vidas).toFixed(2).replace('.', ',')}`;
+    }
+
+    document.getElementById('pubModalidade')?.addEventListener('change', atualizarTotal);
+    document.getElementById('pubVidas')?.addEventListener('input', atualizarTotal);
+    atualizarTotal();
+
+    document.getElementById('btnCopiarPix')?.addEventListener('click', async () => {
+      const chave = document.getElementById('pubChavePix')?.textContent.trim() || '';
+      try {
+        await navigator.clipboard.writeText(chave);
+        alert('Chave PIX copiada!');
+      } catch (_) {
+        alert(`Copie a chave PIX: ${chave}`);
+      }
+    });
+
+    document.getElementById('formInscricaoPublica')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const form = e.currentTarget;
+      const btn = document.getElementById('btnEnviarPublico');
+      btn.disabled = true;
+      btn.textContent = 'Enviando...';
+
+      try {
+        const fd = new FormData(form);
+        const res = await fetch(`/api/publico/rodeios/${encodeURIComponent(slug)}/inscricoes`, {
+          method: 'POST',
+          body: fd,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.erro || `Erro HTTP ${res.status}`);
+
+        document.getElementById('cardFormPublico')?.classList.add('hidden');
+        document.getElementById('cardSucessoPublico')?.classList.remove('hidden');
+      } catch (err) {
+        alert(err.message);
+        btn.disabled = false;
+        btn.textContent = 'Enviar Inscrição e Comprovante';
+      }
+    });
+  </script>
+</body>
+</html>
