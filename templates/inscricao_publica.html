@@ -23,6 +23,20 @@
       color: var(--accent, #d99b38);
       font-weight: 600;
     }
+    .limite-aviso {
+      background: rgba(217, 155, 56, 0.12);
+      border: 1px solid rgba(217, 155, 56, 0.45);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.9rem;
+      color: var(--accent, #d99b38);
+    }
+    .cartao-acoes {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
     .ok-card {
       text-align: center;
       padding: 24px 16px;
@@ -44,6 +58,9 @@
       {% if not modalidades %}
         <p class="muted">Nenhuma modalidade disponível para inscrição neste rodeio ainda. Avise a secretaria do evento.</p>
       {% else %}
+        {% set limite_cpf = rodeio.limite_vidas_cpf or 0 %}
+        {% set link_cartao = (rodeio.link_pagamento_cartao or '')|trim %}
+
         <form id="formInscricaoPublica" class="form-grid" enctype="multipart/form-data">
           <label class="full">
             Modalidade *
@@ -68,13 +85,40 @@
 
           <label>
             Qtd. de Vidas *
-            <input type="number" id="pubVidas" name="vidas" min="1" max="10" value="1" required />
+            <input
+              type="number"
+              id="pubVidas"
+              name="vidas"
+              min="1"
+              max="{{ limite_cpf if limite_cpf > 0 else 10 }}"
+              value="1"
+              required
+            />
           </label>
 
           <label class="full">
             Nome Completo do Laçador / Equipe *
             <input type="text" name="nome_equipe" required placeholder="Ex.: João Silva" />
           </label>
+
+          <label class="full">
+            CPF do Laçador *
+            <input
+              type="text"
+              id="pubCpf"
+              name="cpf"
+              inputmode="numeric"
+              maxlength="14"
+              required
+              placeholder="000.000.000-00"
+            />
+          </label>
+
+          {% if limite_cpf > 0 %}
+            <div class="full limite-aviso">
+              Limite deste rodeio: <strong>até {{ limite_cpf }} vida(s) por CPF</strong>. A validação é conferida no envio.
+            </div>
+          {% endif %}
 
           <label>
             CTG / Piquete
@@ -95,11 +139,23 @@
             <div class="item-meta">Total estimado: <strong id="pubTotalTexto">R$ {{ '%.2f'|format(rodeio.valor_vida_online or 25) }}</strong></div>
             <div class="item-meta mt-12">Chave PIX do rodeio:</div>
             <div class="pix-key" id="pubChavePix">{{ rodeio.chave_pix or '000.000.000-00 (PIX FAKE DE TESTE)' }}</div>
-            <button type="button" id="btnCopiarPix" class="btn btn-secondary btn-sm mt-12">Copiar Chave PIX</button>
+            <div class="cartao-acoes">
+              <button type="button" id="btnCopiarPix" class="btn btn-secondary btn-sm">Copiar Chave PIX</button>
+              {% if link_cartao %}
+                <a
+                  href="{{ link_cartao }}"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="btn btn-primary btn-sm"
+                >
+                  Pagar com Cartão Parcelado
+                </a>
+              {% endif %}
+            </div>
           </div>
 
           <label class="full">
-            Comprovante PIX (imagem ou PDF) *
+            Comprovante de Pagamento (imagem ou PDF) *
             <input type="file" name="comprovante" accept="image/*,.pdf" required />
           </label>
 
@@ -115,7 +171,7 @@
     <div class="card ok-card hidden" id="cardSucessoPublico">
       <h2>Inscrição Enviada!</h2>
       <p class="muted mt-12">
-        Recebemos seus dados e o comprovante PIX. Sua inscrição está
+        Recebemos seus dados e o comprovante. Sua inscrição está
         <strong>aguardando aprovação</strong> da secretaria do rodeio para entrar na mangueira.
       </p>
       <button type="button" class="btn btn-secondary mt-20" onclick="window.location.reload()">
@@ -127,6 +183,20 @@
   <script>
     const valorVidaPadrao = Number({{ (rodeio.valor_vida_online if rodeio.valor_vida_online is not none else 25)|tojson }});
     const slug = {{ (rodeio.slug or rodeio.slug_publico or '')|tojson }};
+    const limiteVidasCpf = Number({{ (rodeio.limite_vidas_cpf or 0)|tojson }});
+
+    function mascararCpf(valor) {
+      const digitos = (valor || '').replace(/\D/g, '').slice(0, 11);
+      return digitos
+        .replace(/(\d{3})(\d)/, '$1.$2')
+        .replace(/(\d{3})(\d)/, '$1.$2')
+        .replace(/(\d{3})(\d{1,2})$/, '$1-$2');
+    }
+
+    const cpfInput = document.getElementById('pubCpf');
+    cpfInput?.addEventListener('input', (e) => {
+      e.target.value = mascararCpf(e.target.value);
+    });
 
     function atualizarTotal() {
       const selMod = document.getElementById('pubModalidade');
@@ -136,7 +206,11 @@
       const opt = selMod.options[selMod.selectedIndex];
       const valorMod = Number(opt?.dataset.valor || 0);
       const base = valorMod > 0 ? valorMod : valorVidaPadrao;
-      const vidas = Math.max(1, Number(vidasEl.value || 1));
+      let vidas = Math.max(1, Number(vidasEl.value || 1));
+      if (limiteVidasCpf > 0 && vidas > limiteVidasCpf) {
+        vidas = limiteVidasCpf;
+        vidasEl.value = String(limiteVidasCpf);
+      }
       totalEl.textContent = `R$ ${(base * vidas).toFixed(2).replace('.', ',')}`;
     }
 
@@ -157,12 +231,20 @@
     document.getElementById('formInscricaoPublica')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const form = e.currentTarget;
+      const cpfLimpo = (cpfInput?.value || '').replace(/\D/g, '');
+      if (cpfLimpo.length !== 11) {
+        alert('Informe um CPF válido com 11 dígitos.');
+        cpfInput?.focus();
+        return;
+      }
+
       const btn = document.getElementById('btnEnviarPublico');
       btn.disabled = true;
       btn.textContent = 'Enviando...';
 
       try {
         const fd = new FormData(form);
+        fd.set('cpf', cpfLimpo);
         const res = await fetch(`/api/publico/inscricao/${encodeURIComponent(slug)}`, {
           method: 'POST',
           body: fd,

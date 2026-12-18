@@ -38,6 +38,10 @@ def _rows_to_list(rows):
     return [_row_to_dict(r) for r in rows]
 
 
+def _limpar_cpf(cpf_raw):
+    return re.sub(r'\D', '', str(cpf_raw or ''))
+
+
 def _garantir_colunas_extras(conn):
     comandos = [
         "ALTER TABLE rodeios ADD COLUMN cancha TEXT DEFAULT ''",
@@ -45,6 +49,8 @@ def _garantir_colunas_extras(conn):
         "ALTER TABLE rodeios ADD COLUMN slug TEXT DEFAULT ''",
         "ALTER TABLE rodeios ADD COLUMN chave_pix TEXT DEFAULT '000.000.000-00 (PIX FAKE DE TESTE)'",
         "ALTER TABLE rodeios ADD COLUMN valor_vida_online REAL DEFAULT 25.0",
+        "ALTER TABLE rodeios ADD COLUMN link_pagamento_cartao TEXT DEFAULT ''",
+        "ALTER TABLE rodeios ADD COLUMN limite_vidas_cpf INTEGER DEFAULT 0",
         "ALTER TABLE rodeios ADD COLUMN licenca_expira_em TEXT DEFAULT ''",
         "ALTER TABLE usuarios ADD COLUMN rodeio_uuid TEXT DEFAULT ''",
         "ALTER TABLE usuarios ADD COLUMN expira_em TEXT DEFAULT ''",
@@ -52,6 +58,7 @@ def _garantir_colunas_extras(conn):
         "ALTER TABLE inscricoes ADD COLUMN origem TEXT DEFAULT 'comissao'",
         "ALTER TABLE inscricoes ADD COLUMN status_aprovacao TEXT DEFAULT 'aprovado'",
         "ALTER TABLE inscricoes ADD COLUMN comprovante_url TEXT DEFAULT ''",
+        "ALTER TABLE inscricoes ADD COLUMN cpf TEXT DEFAULT ''",
         "ALTER TABLE regras_forca ADD COLUMN armadas_exigidas INTEGER DEFAULT 0",
         """
         CREATE TABLE IF NOT EXISTS julgamento_armadas (
@@ -392,6 +399,8 @@ def api_rodeios():
                 d['tamanho_planilha'] = int(d.get('tamanho_planilha') or 20)
                 d['valor_vida_online'] = float(d.get('valor_vida_online') if d.get('valor_vida_online') is not None else 25.0)
                 d['chave_pix'] = d.get('chave_pix') or '000.000.000-00 (PIX FAKE DE TESTE)'
+                d['limite_vidas_cpf'] = int(d.get('limite_vidas_cpf') or 0)
+                d['link_pagamento_cartao'] = (d.get('link_pagamento_cartao') or '').strip()
                 lista.append(d)
             return jsonify({'rodeios': lista}), 200
 
@@ -417,16 +426,18 @@ def api_rodeios():
             if data.get('valor_vida_online') not in (None, '')
             else 25.0
         )
+        link_pagamento_cartao = (data.get('link_pagamento_cartao') or '').strip()
+        limite_vidas_cpf = max(0, int(data.get('limite_vidas_cpf') or 0))
         slug = f"{_gerar_slug(nome)}-{uid[:6]}"
 
         conn.execute(
             '''
             INSERT INTO rodeios (
                 uuid, nome, tipo_rodeio, parque, cancha, tamanho_planilha, slug,
-                chave_pix, valor_vida_online, cidade, uf, data_inicio, data_fim,
-                observacoes_regulamento, status, updated_at, synced
+                chave_pix, valor_vida_online, link_pagamento_cartao, limite_vidas_cpf,
+                cidade, uf, data_inicio, data_fim, observacoes_regulamento, status, updated_at, synced
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
             ''',
             (
                 uid,
@@ -438,6 +449,8 @@ def api_rodeios():
                 slug,
                 chave_pix,
                 valor_vida_online,
+                link_pagamento_cartao,
+                limite_vidas_cpf,
                 cidade,
                 uf,
                 data_inicio,
@@ -453,6 +466,8 @@ def api_rodeios():
         criado['tamanho_planilha'] = int(criado.get('tamanho_planilha') or tamanho_planilha)
         criado['valor_vida_online'] = float(criado.get('valor_vida_online') if criado.get('valor_vida_online') is not None else valor_vida_online)
         criado['chave_pix'] = criado.get('chave_pix') or chave_pix
+        criado['limite_vidas_cpf'] = int(criado.get('limite_vidas_cpf') or 0)
+        criado['link_pagamento_cartao'] = (criado.get('link_pagamento_cartao') or '').strip()
         return jsonify({'ok': True, 'rodeio': criado}), 201
     except Exception as exc:
         conn.rollback()
@@ -991,6 +1006,8 @@ def pagina_inscricao_publica(slug):
         )
         if not rodeio:
             return "Rodeio não encontrado ou link inválido.", 404
+        rodeio['limite_vidas_cpf'] = int(rodeio.get('limite_vidas_cpf') or 0)
+        rodeio['link_pagamento_cartao'] = (rodeio.get('link_pagamento_cartao') or '').strip()
         modalidades = _rows_to_list(
             conn.execute(
                 'SELECT * FROM modalidades WHERE rodeio_uuid = ? ORDER BY id ASC',
@@ -1022,6 +1039,10 @@ def api_publico_inscricao(slug):
             nome = partes[0]
             sobrenome = partes[1] if len(partes) > 1 else ''
 
+        cpf = _limpar_cpf(request.form.get('cpf') or '')
+        if len(cpf) != 11:
+            return jsonify({'erro': 'Informe um CPF válido com 11 dígitos.'}), 400
+
         piquete = (request.form.get('piquete') or request.form.get('ctg_piquete') or '').strip()
         cidade_form = (request.form.get('cidade') or rodeio.get('cidade') or '').strip()
         telefone_form = (request.form.get('telefone') or '').strip()
@@ -1033,6 +1054,25 @@ def api_publico_inscricao(slug):
             return jsonify({'erro': 'Informe o nome do laçador ou equipe'}), 400
         if forca not in ('A', 'B', 'C', 'D'):
             forca = 'A'
+
+        limite_vidas_cpf = int(rodeio.get('limite_vidas_cpf') or 0)
+        if limite_vidas_cpf > 0:
+            row_cpf = _row_to_dict(
+                conn.execute(
+                    '''
+                    SELECT COUNT(*) AS total
+                    FROM inscricoes
+                    WHERE rodeio_uuid = ? AND cpf = ?
+                    ''',
+                    (rodeio['uuid'], cpf)
+                ).fetchone()
+            )
+            ja_inscritas = int(row_cpf['total'] or 0) if row_cpf else 0
+            if ja_inscritas + vidas > limite_vidas_cpf:
+                restantes = max(0, limite_vidas_cpf - ja_inscritas)
+                return jsonify({
+                    'erro': f'Limite de {limite_vidas_cpf} vida(s) por CPF atingido. Este CPF já possui {ja_inscritas} inscrição(ões) e pode registrar no máximo mais {restantes}.'
+                }), 400
 
         if not modalidade_uuid:
             mod = _row_to_dict(
@@ -1089,6 +1129,7 @@ def api_publico_inscricao(slug):
                 'ctg_piquete': piquete,
                 'cidade': cidade_form,
                 'telefone': telefone_form,
+                'cpf': cpf,
             }]
             titulo_vida = f"{nome_completo} (Vida {i + 1}/{vidas})" if vidas > 1 else nome_completo
             conn.execute(
@@ -1096,9 +1137,9 @@ def api_publico_inscricao(slug):
                 INSERT INTO inscricoes (
                     uuid, rodeio_uuid, modalidade_uuid, forca, numero_ordem, nome_equipe,
                     integrantes_json, valor_pago, status_pagamento, forma_pagamento,
-                    status_competicao, origem, status_aprovacao, comprovante_url, updated_at, synced
+                    status_competicao, origem, status_aprovacao, comprovante_url, cpf, updated_at, synced
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pendente', 'PIX', 'inscrito', 'link_publico', 'aguardando_aprovacao', ?, ?, 0)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pendente', 'PIX', 'inscrito', 'link_publico', 'aguardando_aprovacao', ?, ?, ?, 0)
                 ''',
                 (
                     insc_uid,
@@ -1110,6 +1151,7 @@ def api_publico_inscricao(slug):
                     json.dumps(integrantes, ensure_ascii=False),
                     valor_unit,
                     comprovante_url,
+                    cpf,
                     ts,
                 )
             )
@@ -1146,6 +1188,8 @@ def api_link_publico(rodeio_uuid):
             'url': f"{base}/inscricao/{slug}",
             'chave_pix': rodeio.get('chave_pix') or '000.000.000-00 (PIX FAKE DE TESTE)',
             'valor_vida_online': float(rodeio.get('valor_vida_online') if rodeio.get('valor_vida_online') is not None else 25.0),
+            'limite_vidas_cpf': int(rodeio.get('limite_vidas_cpf') or 0),
+            'link_pagamento_cartao': (rodeio.get('link_pagamento_cartao') or '').strip(),
         }), 200
     finally:
         conn.close()
@@ -1201,11 +1245,12 @@ def api_relatorio_csv(rodeio_uuid):
     try:
         _garantir_colunas_extras(conn)
         itens = _montar_inscricoes_enriquecidas(conn, rodeio_uuid)
-        linhas = ['Ordem;Equipe/Lacador;Forca;Modalidade;Pagamento;Valor;Origem;Status Aprovacao;Acertos;Finalista']
+        linhas = ['Ordem;Equipe/Lacador;CPF;Forca;Modalidade;Pagamento;Valor;Origem;Status Aprovacao;Acertos;Finalista']
         for i in itens:
             linhas.append(';'.join([
                 str(i.get('numero_ordem', '')),
                 (i.get('nome_equipe') or '').replace(';', ','),
+                (i.get('cpf') or ''),
                 i.get('forca', ''),
                 (i.get('modalidade_nome') or '').replace(';', ','),
                 i.get('status_pagamento', ''),
