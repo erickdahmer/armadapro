@@ -164,6 +164,16 @@
                 <input type="number" step="0.01" min="0" name="valor_vida_online" value="25.00" />
               </label>
 
+              <label>
+                Link Cartão de Crédito (InfinitePay / Mercado Pago)
+                <input type="url" id="rodeioLinkCartao" name="link_pagamento_cartao" placeholder="https://checkout.infinitepay.io/..." />
+              </label>
+
+              <label>
+                Limite de Vidas por CPF (0 = sem limite)
+                <input type="number" id="rodeioLimiteVidasCpf" name="limite_vidas_cpf" min="0" value="0" />
+              </label>
+
               <label class="full">
                 Regulamento / Critério Base
                 <select name="observacoes_regulamento">

@@ -216,6 +216,8 @@ function atualizarCabecalhoRodeio() {
   const r = state.rodeioSelecionado;
   const cancha = extrairCancha(r);
   const tamPlanilha = Number(r.tamanho_planilha || 20);
+  const limiteCpf = Number(r.limite_vidas_cpf || 0);
+  const temCartao = Boolean((r.link_pagamento_cartao || '').trim());
   const localStr = [r.parque, cancha, r.cidade ? `${r.cidade}/${r.uf || 'RS'}` : ''].filter(Boolean).join(' • ');
 
   if (label) label.textContent = `${r.nome} • ${localStr || (r.tipo_rodeio || 'Rodeio')}`;
@@ -231,6 +233,8 @@ function atualizarCabecalhoRodeio() {
       ${r.tipo_rodeio ? `<span class="forca-chip">${r.tipo_rodeio}</span>` : ''}
       ${cancha ? `<span class="forca-chip"><strong>Cancha:</strong> ${cancha}</span>` : ''}
       <span class="forca-chip"><strong>Planilhas:</strong> de ${tamPlanilha} em ${tamPlanilha}</span>
+      <span class="forca-chip"><strong>Limite CPF:</strong> ${limiteCpf > 0 ? `${limiteCpf} vida(s)` : 'Sem limite'}</span>
+      ${temCartao ? '<span class="forca-chip"><strong>Cartão:</strong> Link ativo</span>' : ''}
       ${r.cidade ? `<span class="forca-chip">${r.cidade}/${r.uf || 'RS'}</span>` : ''}
     `;
   }
@@ -249,6 +253,7 @@ function renderRodeios() {
     const selected = state.rodeioSelecionado && state.rodeioSelecionado.uuid === r.uuid;
     const cancha = extrairCancha(r);
     const tamPlanilha = Number(r.tamanho_planilha || 20);
+    const limiteCpf = Number(r.limite_vidas_cpf || 0);
     div.className = `item-box ${selected ? 'selected' : ''}`;
     div.innerHTML = `
       <div>
@@ -258,6 +263,7 @@ function renderRodeios() {
           ${cancha ? ' • ' + cancha : ''}
           ${r.cidade ? ' • ' + r.cidade + '/' + (r.uf || 'RS') : ''}
           • Planilhas de ${tamPlanilha} em ${tamPlanilha}
+          • Limite CPF: ${limiteCpf > 0 ? limiteCpf + ' vida(s)' : 'Livre'}
         </div>
       </div>
       <button class="btn ${selected ? 'btn-primary' : 'btn-secondary'} btn-sm" type="button">${selected ? 'Aberto' : 'Abrir'}</button>
@@ -539,7 +545,6 @@ async function carregarInscricoes(rodeioUuid) {
   state.inscricoes = data.inscricoes || [];
   renderInscricoes(state.inscricoes);
 
-  // Fila de aprovação usa todas as inscrições do rodeio para não esconder pendentes por filtro
   const todasData = await api(`/api/rodeios/${rodeioUuid}/inscricoes`);
   const pendentes = (todasData.inscricoes || []).filter(
     (i) => i.status_aprovacao === 'aguardando_aprovacao'
@@ -1011,6 +1016,8 @@ function configurarForms() {
     const fd = new FormData(formEl);
     const payload = Object.fromEntries(fd.entries());
     payload.valor_vida_online = Number(payload.valor_vida_online || 25);
+    payload.limite_vidas_cpf = Math.max(0, Number(payload.limite_vidas_cpf || 0));
+    payload.link_pagamento_cartao = (payload.link_pagamento_cartao || '').trim();
 
     try {
       const res = await api('/api/rodeios', {
@@ -1023,6 +1030,9 @@ function configurarForms() {
       }
       if (formEl.querySelector('input[name="valor_vida_online"]')) {
         formEl.querySelector('input[name="valor_vida_online"]').value = '25.00';
+      }
+      if (el('rodeioLimiteVidasCpf')) {
+        el('rodeioLimiteVidasCpf').value = '0';
       }
       state.rodeioSelecionado = res.rodeio;
       await carregarRodeios();
@@ -1038,7 +1048,14 @@ function configurarForms() {
     try {
       const data = await api(`/api/rodeios/${state.rodeioSelecionado.uuid}/link-publico`);
       await navigator.clipboard.writeText(data.url);
-      alert(`Link público copiado:\n${data.url}\n\nChave PIX: ${data.chave_pix}`);
+      const limiteCpf = Number(data.limite_vidas_cpf || state.rodeioSelecionado.limite_vidas_cpf || 0);
+      const linkCartao = data.link_pagamento_cartao || state.rodeioSelecionado.link_pagamento_cartao || '';
+      alert(
+        `Link público copiado:\n${data.url}\n\n` +
+        `Chave PIX: ${data.chave_pix}\n` +
+        `Limite por CPF: ${limiteCpf > 0 ? limiteCpf + ' vida(s)' : 'Sem limite'}` +
+        (linkCartao ? `\nCartão: ${linkCartao}` : '')
+      );
     } catch (err) {
       alert(err.message);
     }
